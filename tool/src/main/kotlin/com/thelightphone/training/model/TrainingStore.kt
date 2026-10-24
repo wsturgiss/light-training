@@ -3,7 +3,6 @@ package com.thelightphone.training.model
 import com.thelightphone.sdk.SealedLightContext
 import com.thelightphone.sdk.buildDatabase
 import com.thelightphone.training.backup.SessionExportStore
-import java.io.File
 
 /**
  * The single place the repository is constructed.
@@ -16,7 +15,5 @@ internal fun SealedLightContext.trainingRepository(): TrainingRepository =
         databaseProvider = {
             buildDatabase(TrainingDatabase::class.java, TrainingRepository.DATABASE_NAME)
         },
-        exportStoreProvider = {
-            SessionExportStore(File(filesDir, SessionExportStore.DIRECTORY_NAME))
-        },
+        exportStoreProvider = { SessionExportStore.inSharedFiles(filesDir) },
     )

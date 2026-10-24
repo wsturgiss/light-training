@@ -1,5 +1,6 @@
 package com.thelightphone.training.backup
 
+import com.thelightphone.toolmanager.LightFileProvider
 import com.thelightphone.training.model.CardioSession
 import com.thelightphone.training.model.LoggedWeightExercise
 import com.thelightphone.training.model.SetStatus
@@ -11,8 +12,12 @@ import java.security.MessageDigest
 import java.time.Instant
 
 /**
- * A plain-files mirror of the logged session history, written next to the Room database so
- * LightOS's backup system can copy it to the user's cloud storage.
+ * A plain-files mirror of the logged session history, written into the tool's Tool Manager
+ * shared directory so LightOS's backup system can copy it to the user's cloud storage.
+ *
+ * LightOS reads these files itself, through the tool's `LightFileProvider`: `ToolEntryPoint`
+ * declares the directory as a Tool Manager leaf with `canBeBackedUp`, and the OS walks it by
+ * modification time. Nothing in the tool runs at backup time.
  *
  * The database itself is deliberately *not* what gets backed up. LightOS asks a tool which of
  * its files changed inside a given time window and uploads them individually; a single
@@ -34,7 +39,15 @@ import java.time.Instant
  * Deleting a session deletes its local export but not anything already uploaded. That is the
  * intended behaviour of a backup: the cloud copy is an archive, not a mirror.
  */
-internal class SessionExportStore(private val root: File) {
+internal class SessionExportStore(
+    private val root: File,
+    /**
+     * Where files are written before being moved into [root]. Must be on the same filesystem as
+     * [root], and should be outside the shared directory: LightOS can list [root] at any moment,
+     * and a half-written file there would be backed up as-is.
+     */
+    private val scratchDir: File = root,
+) {
 
     /** Writes [session]'s export, replacing any previous file for the same session. */
     fun writeWorkout(session: WorkoutSession) {
@@ -146,12 +159,13 @@ internal class SessionExportStore(private val root: File) {
     @Synchronized
     private fun write(id: String, fileName: String, body: String, modifiedAt: Long) {
         root.mkdirs()
+        scratchDir.mkdirs()
 
         // Written to a scratch name and moved into place: a crash or a full disk partway
         // through must not leave truncated JSON where a complete file was, because the backup
         // would happily upload the truncated version. Scratch files are excluded from
         // exportFiles() for the same reason.
-        val scratch = File(root, "$fileName$SCRATCH_SUFFIX")
+        val scratch = File(scratchDir, "$fileName$SCRATCH_SUFFIX")
         val target = File(root, fileName)
         scratch.writeText(body)
         if (!scratch.renameTo(target)) {
@@ -185,11 +199,31 @@ internal class SessionExportStore(private val root: File) {
         if (epochMillis <= 0) null else Instant.ofEpochMilli(epochMillis).toString()
 
     internal companion object {
-        /** Subdirectory of the tool's files dir that exports live in. */
-        const val DIRECTORY_NAME = "backup/sessions"
+        /**
+         * Path of the exports under the Tool Manager shared directory. This is also the path
+         * `ToolEntryPoint` declares as backed up, so the two must stay in step.
+         */
+        const val SHARED_PATH = "sessions"
 
-        /** Label this directory is backed up under, i.e. its folder name in the user's cloud. */
-        const val BACKUP_LABEL = "sessions"
+        /** Where exports lived before backups went through Tool Manager; see [inSharedFiles]. */
+        private const val LEGACY_DIRECTORY_NAME = "backup"
+        private const val SCRATCH_DIRECTORY_NAME = "export-scratch"
+
+        /**
+         * The store as the tool uses it: exports in the Tool Manager shared directory, scratch
+         * files beside it in the private files dir.
+         *
+         * Also deletes the pre-Tool-Manager export directory. Exports are derived entirely
+         * from the database, and the startup reconciliation pass rewrites any that are missing
+         * with their original timestamps, so nothing is lost by not moving them.
+         */
+        fun inSharedFiles(filesDir: File): SessionExportStore {
+            File(filesDir, LEGACY_DIRECTORY_NAME).deleteRecursively()
+            return SessionExportStore(
+                root = File(File(filesDir, LightFileProvider.SHARED_DIR), SHARED_PATH),
+                scratchDir = File(filesDir, SCRATCH_DIRECTORY_NAME),
+            )
+        }
 
         private const val KIND_WEIGHTS = "weights"
         private const val KIND_CARDIO = "cardio"

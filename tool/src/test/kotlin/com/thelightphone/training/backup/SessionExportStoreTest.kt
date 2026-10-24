@@ -267,6 +267,34 @@ class SessionExportStoreTest {
         assertEquals(1, nested.allFiles().size)
     }
 
+    /**
+     * LightOS lists the shared directory whenever it likes, without filtering by name, so a
+     * scratch file there could be backed up half-written. Scratch writes go elsewhere.
+     */
+    @Test
+    fun `scratch files are written outside the shared directory`() {
+        val shared = File(root, "shared/sessions")
+        val scratch = File(root, "scratch")
+        val split = SessionExportStore(shared, scratchDir = scratch)
+
+        split.writeWorkout(workout(id = SESSION_ID))
+
+        assertEquals(1, shared.listFiles()!!.size)
+        assertEquals(0, scratch.listFiles()!!.size)
+    }
+
+    @Test
+    fun `the tool's store lives under Tool Manager's shared directory and drops the old one`() {
+        File(root, "backup/sessions").mkdirs()
+        File(root, "backup/sessions/old.json").writeText("{}")
+
+        val tools = SessionExportStore.inSharedFiles(root)
+        tools.writeWorkout(workout(id = SESSION_ID))
+
+        assertFalse(File(root, "backup").exists())
+        assertEquals(1, File(root, "shared/${SessionExportStore.SHARED_PATH}").listFiles()!!.size)
+    }
+
     private fun workout(
         id: String,
         name: String = "Session",

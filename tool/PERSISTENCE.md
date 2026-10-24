@@ -10,19 +10,35 @@ Light's sandbox makes Room migrations unusually risky to get wrong.
 
 LightOS's backup system ([light-backup](https://github.com/lightphone/light-backup)) runs
 inside the OS, not in a tool. It is not a sync engine — one-way, append-only, no delete
-propagation, no conflict resolution, no restore. The flow is a WorkManager job that asks each
-tool a narrow set of questions, the important one being *"which of your files changed between
-these two instants?"*, and then uploads whatever comes back into a per-window folder in the
-user's cloud storage, alongside a `checksums.sha256` manifest.
+propagation, no conflict resolution, no restore. The flow is a WorkManager job that asks
+*"which of this tool's files changed between these two instants?"* and uploads whatever comes
+back into a per-window folder in the user's cloud storage, alongside a `checksums.sha256`
+manifest.
+
+The tool does not answer that question in code. LightOS answers it itself
+(`LightSdkToolsBackupDataSource` in light-sdk's `sdk/server`, from light-sdk#285/#291 — not yet
+in the `sdk/` vendored here, which only the emulator uses): it reads the tool's Tool Manager
+manifest, takes every leaf marked `canBeBackedUp`, and lists those folders through the tool's
+`LightFileProvider`, sorted by each file's modification time and skipping hidden files. So all
+a tool controls is which folders it declares and the files and timestamps inside them.
+Everything the tool needs for that (`getToolManagerManifest()`, `ClientLeafNode.canBeBackedUp`,
+`LightFileProvider.SHARED_DIR`) is already in SDK 0.2.0 and Tool Manager 0.0.13.
+
+Third-party tools are skipped until the user switches them on under **Settings > Backups >
+Sources**. Once they are, each run lands in the cloud as
+`backup/com.thelightphone.training.lightfileprovider::sessions/<window end, UTC>/`, one folder
+per day that has changes, next to a `_meta/` folder that marks windows complete.
 
 A Room database is the worst possible answer to that question. `training.db` changes whenever
 anything changes, so it would answer "all of it" to every window and re-upload the entire
 history forever. It would also land in the user's Drive as an opaque blob, which contradicts
 Light's stated goal that a backup be readable on arrival without the app that wrote it.
 
-So `SessionExportStore` mirrors every session write to `filesDir/backup/sessions/` as a small
-standalone JSON file. Three properties make the window query work, and all three are
-deliberate:
+So `SessionExportStore` mirrors every session write to `filesDir/shared/sessions/` (Tool
+Manager's shared directory) as a small standalone JSON file, and `ToolEntryPoint` declares that
+folder as a backed-up leaf. The tool's `lighttool.toml` carries the `tool-manager-provider`
+capability that makes the provider exist at all. Three properties make the window query work,
+and all three are deliberate:
 
 - **A file's modification time is set to its session's `updatedAt`**, not to the moment it was
   written. Re-exporting an unchanged session is therefore invisible to the backup: the file
@@ -44,11 +60,14 @@ arguably correct for an archive, but it is a choice, not an accident.
 Deleting a session deletes its local export and nothing in the cloud. The remote copy is an
 archive, not a mirror.
 
-`TrainingBackupSource` holds the answers to LightOS's questions. It deliberately does not
-implement light-backup's `BackupDataSource` interface, because as of 2026-10-08 the SDK exposes
-no tool-facing backup API at all — the announced PRs are not open upstream, so there is nothing
-to compile against. When they land, wiring it up should be one delegating method per question
-with no logic moved.
+Files are written to `filesDir/export-scratch/` and moved into place. The OS lists the shared
+folder whenever it likes and doesn't filter by name, so a half-written scratch file inside it
+could be backed up as-is.
+
+Exports used to live in `filesDir/backup/sessions/`, before the backup API existed upstream.
+`SessionExportStore.inSharedFiles` deletes that folder. Nothing is lost: exports are derived
+from the database, and `syncExports()` rewrites missing ones with their original timestamps on
+the next launch.
 
 ## `updated_at` exists for backup windowing, not for display
 
