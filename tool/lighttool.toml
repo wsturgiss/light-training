@@ -1,8 +1,8 @@
 [tool]
 id = "com.thelightphone.training"
 label = "Training"
-versionCode = 5
-versionName = "0.2.2"
+versionCode = 6
+versionName = "0.2.3"
 permissions = ["android.permission.INTERNET"]
 capabilities = ["tool-manager-provider"]
 orientation = "portrait"
