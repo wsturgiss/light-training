@@ -36,6 +36,7 @@ import com.thelightphone.training.model.TrainingPreferences
 import com.thelightphone.training.model.TrainingRepository
 import com.thelightphone.training.model.distanceUnitFromStorage
 import com.thelightphone.training.model.trainingRepository
+import com.thelightphone.training.webhook.CoachWebhook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -136,6 +137,8 @@ class CardioWorkoutScreen(
                         distanceKm = distanceTenths?.let { distanceUnit.toKm(it / 10.0) },
                         pace = distanceTenths?.let { formatPace(duration, it / 10.0, distanceUnit.displayName) },
                     )
+                    // Cardio is logged once it's done, so it is complete and due straight away.
+                    CoachWebhook.requestSend(lightContext)
                 }
                 goBack(Unit)
             }

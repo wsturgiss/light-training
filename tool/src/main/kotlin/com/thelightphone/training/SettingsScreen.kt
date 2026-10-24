@@ -50,6 +50,7 @@ import com.thelightphone.training.model.WeightUnit
 import com.thelightphone.training.model.distanceUnitFromStorage
 import com.thelightphone.training.model.trainingRepository
 import com.thelightphone.training.model.weightUnitFromStorage
+import com.thelightphone.training.webhook.CoachWebhook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -137,6 +138,7 @@ data class SettingsUiState(
     val draftSchemeRestSeconds: Int = DEFAULT_SCHEME_REST_SEC,
     val draftSchemeRounds: Int = DEFAULT_SCHEME_ROUNDS,
     val errorModal: String? = null,
+    val coachWebhookActive: Boolean = false,
 ) {
     val isEditingMuscleGroup: Boolean get() = draftMuscleGroupId != null
     val isEditingScheme: Boolean get() = draftSchemeId != null
@@ -185,6 +187,11 @@ class SettingsViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             val unit = distanceUnitFromStorage(dataStore.data.first()[TrainingPreferences.DISTANCE_UNIT])
             _uiState.update { it.copy(distanceUnit = unit) }
+        }
+        viewModelScope.launch {
+            CoachWebhook.status(dataStore).collect { status ->
+                _uiState.update { it.copy(coachWebhookActive = status.config.isActive) }
+            }
         }
     }
 
@@ -695,6 +702,7 @@ class SettingsScreen(
                         onIntervalSchemes = viewModel::goToIntervalSchemes,
                         onToggleWeightUnit = viewModel::toggleWeightUnit,
                         onToggleDistanceUnit = viewModel::toggleDistanceUnit,
+                        onCoachWebhook = { navigateTo(screenFactory = { CoachWebhookScreen(it) }) },
                     )
 
                     SettingsMode.MuscleGroupList -> MuscleGroupListContent(
@@ -839,6 +847,7 @@ private fun MenuContent(
     onIntervalSchemes: () -> Unit,
     onToggleWeightUnit: () -> Unit,
     onToggleDistanceUnit: () -> Unit,
+    onCoachWebhook: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         LightTopBar(
@@ -863,6 +872,11 @@ private fun MenuContent(
                 title = "Distance Unit",
                 value = state.distanceUnit.displayName.uppercase(),
                 onClick = onToggleDistanceUnit,
+            )
+            SettingsMenuRow(
+                title = "Coach Webhook",
+                value = if (state.coachWebhookActive) "ON" else "OFF",
+                onClick = onCoachWebhook,
             )
         }
     }

@@ -35,6 +35,13 @@ internal data class WorkoutSessionEntity(
     /** Epoch millis of the last edit to this session (or its exercises/sets). Drives which
      * backup window the session's exported file lands in -- see SessionExportStore. */
     @ColumnInfo(name = "updated_at", defaultValue = "0") val updatedAt: Long = 0,
+    /** Epoch millis the user tapped "Complete workout"; null while the session is in progress. */
+    @ColumnInfo(name = "completed_at") val completedAt: Long? = null,
+    /** Epoch millis of the last successful coach-webhook delivery; null if never sent. */
+    @ColumnInfo(name = "last_sent_at") val lastSentAt: Long? = null,
+    /** The [updatedAt] that last successful delivery carried. The session has unsent edits
+     * whenever this differs from [updatedAt] -- see CoachWebhookTrigger. */
+    @ColumnInfo(name = "sent_updated_at") val sentUpdatedAt: Long? = null,
 )
 
 @Entity(tableName = "logged_exercises")
@@ -93,6 +100,21 @@ internal data class CardioSessionEntity(
     /** Epoch millis of the last edit to this session. Drives which backup window the session's
      * exported file lands in -- see SessionExportStore. */
     @ColumnInfo(name = "updated_at", defaultValue = "0") val updatedAt: Long = 0,
+    /** Epoch millis the session was logged as finished. Cardio is only ever saved once it's
+     * done, so this is set on insert; null for rows from before the column existed. */
+    @ColumnInfo(name = "completed_at") val completedAt: Long? = null,
+    /** See [WorkoutSessionEntity.lastSentAt]. */
+    @ColumnInfo(name = "last_sent_at") val lastSentAt: Long? = null,
+    /** See [WorkoutSessionEntity.sentUpdatedAt]. */
+    @ColumnInfo(name = "sent_updated_at") val sentUpdatedAt: Long? = null,
+)
+
+/** The columns the coach webhook needs to decide whether a session is due to be sent. */
+internal data class DeliveryStateRow(
+    val id: String,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "completed_at") val completedAt: Long?,
+    @ColumnInfo(name = "sent_updated_at") val sentUpdatedAt: Long?,
 )
 
 internal data class WorkoutSessionWithExercises(

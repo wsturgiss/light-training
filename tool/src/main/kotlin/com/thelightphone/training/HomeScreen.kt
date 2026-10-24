@@ -37,6 +37,7 @@ import com.thelightphone.training.model.TrainingRepository
 import com.thelightphone.training.model.WorkoutSession
 import com.thelightphone.training.model.distanceUnitFromStorage
 import com.thelightphone.training.model.trainingRepository
+import com.thelightphone.training.webhook.CoachWebhook
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,6 +73,7 @@ sealed interface LoggedActivity {
 class HomeScreenViewModel(
     private val dataStore: DataStore<Preferences>,
     private val repository: TrainingRepository,
+    syncWebhookSchedule: suspend () -> Unit,
 ) : LightViewModel<Unit>() {
 
     val activities = MutableStateFlow<List<LoggedActivity>>(emptyList())
@@ -79,6 +81,9 @@ class HomeScreenViewModel(
 
     init {
         reloadSessions()
+        // Once per launch: (re)schedule the coach webhook's sweep and flush anything pending,
+        // e.g. a send that was still backing off when the app was killed.
+        viewModelScope.launch(Dispatchers.IO) { syncWebhookSchedule() }
         viewModelScope.launch(Dispatchers.IO) {
             distanceUnit.value = distanceUnitFromStorage(dataStore.data.first()[TrainingPreferences.DISTANCE_UNIT])
         }
@@ -133,7 +138,8 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeSc
     override val viewModelClass: Class<HomeScreenViewModel>
         get() = HomeScreenViewModel::class.java
 
-    override fun createViewModel(): HomeScreenViewModel = HomeScreenViewModel(lightContext.dataStore, repository)
+    override fun createViewModel(): HomeScreenViewModel =
+        HomeScreenViewModel(lightContext.dataStore, repository) { CoachWebhook.syncSchedule(lightContext) }
 
     @Composable
     override fun Content() {

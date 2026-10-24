@@ -35,6 +35,7 @@ import com.thelightphone.training.model.TrainingPreferences
 import com.thelightphone.training.model.TrainingRepository
 import com.thelightphone.training.model.distanceUnitFromStorage
 import com.thelightphone.training.model.trainingRepository
+import com.thelightphone.training.webhook.CoachWebhook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -222,7 +223,12 @@ class CardioSessionDetailScreen(
                             onEditDuration = { viewModel.startEditField(CardioEditField.DURATION) },
                             onEditDistance = { viewModel.startEditField(CardioEditField.DISTANCE) },
                             onBack = viewModel::cancelEdit,
-                            onSave = { viewModel.viewModelScope.launch { viewModel.saveEdit() } },
+                            onSave = {
+                                viewModel.viewModelScope.launch {
+                                    viewModel.saveEdit()
+                                    CoachWebhook.requestSend(lightContext)
+                                }
+                            },
                         )
                     } else if (fieldBeingEdited == CardioEditField.DURATION) {
                         DurationNudgeEntryContent(

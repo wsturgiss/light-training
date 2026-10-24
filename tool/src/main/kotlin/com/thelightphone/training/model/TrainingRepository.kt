@@ -1,6 +1,8 @@
 package com.thelightphone.training.model
 
 import com.thelightphone.training.backup.SessionExportStore
+import com.thelightphone.training.webhook.DeliveryState
+import com.thelightphone.training.webhook.SessionKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -108,6 +110,10 @@ class TrainingRepository private constructor(
     /** Falls back to the raw id so an export is never written with a blank exercise name. */
     private fun Map<String, String>.nameFor(exerciseId: String): String =
         this[exerciseId] ?: exerciseId
+
+    /** [exerciseId]'s current name, falling back to the id itself if it has been deleted. */
+    suspend fun exerciseName(exerciseId: String): String =
+        exerciseNamesFor(listOf(exerciseId)).nameFor(exerciseId)
 
     /** Re-reads the persisted session so the export reflects what is actually in the database. */
     private suspend fun exportWorkout(id: String) {
@@ -239,6 +245,7 @@ class TrainingRepository private constructor(
             pace = pace,
             createdAt = timestamp,
             updatedAt = timestamp,
+            completedAt = timestamp,
         )
         cardioSessionDao.insert(session.toEntity())
         exportCardio(session.id)
@@ -256,14 +263,12 @@ class TrainingRepository private constructor(
         distanceKm: Double?,
         pace: String?,
     ) {
-        val existing = cardioSessionDao.getById(id) ?: return
-        cardioSessionDao.update(
-            existing.copy(
-                durationSeconds = durationSeconds,
-                distanceKm = distanceKm,
-                pace = pace,
-                updatedAt = now(),
-            ),
+        cardioSessionDao.updateResult(
+            id = id,
+            durationSeconds = durationSeconds,
+            distanceKm = distanceKm,
+            pace = pace,
+            updatedAt = now(),
         )
         exportCardio(id)
     }
@@ -291,11 +296,38 @@ class TrainingRepository private constructor(
         exportWorkout(session.id)
     }
 
-    /** Replaces an already-persisted session's exercises/sets (e.g. after editing it). */
+    /** Replaces an already-persisted session's exercises/sets (e.g. after editing it). Its
+     * completion and webhook delivery state are left as stored, whatever [session] carries. */
     suspend fun updateSession(session: WorkoutSession) {
         val (sessionEntity, exercisesWithSets) = session.copy(updatedAt = now()).toEntities()
         sessionDao.replaceFullSession(sessionEntity, exercisesWithSets)
         exportWorkout(session.id)
+    }
+
+    /** Marks a strength session finished ("Complete workout"). Counts as an edit, so the
+     * completion itself is something the coach webhook hasn't seen yet. */
+    suspend fun completeSession(id: String) {
+        sessionDao.markCompleted(id, now())
+        exportWorkout(id)
+    }
+
+    // --- Coach webhook delivery state ---
+
+    /** Every session of either kind edited at or after [since]. */
+    internal suspend fun deliveryStates(since: Long): List<DeliveryState> =
+        sessionDao.deliveryStates(since).map { it.toDeliveryState(SessionKind.WEIGHTS) } +
+            cardioSessionDao.deliveryStates(since).map { it.toDeliveryState(SessionKind.CARDIO) }
+
+    /**
+     * Records that the receiver accepted [id] as it stood at [sentEditedAt]. Deliberately not an
+     * edit: `updated_at` is untouched, so this neither re-triggers a send nor moves the
+     * session's backup window.
+     */
+    internal suspend fun markDelivered(kind: SessionKind, id: String, sentAt: Long, sentEditedAt: Long) {
+        when (kind) {
+            SessionKind.WEIGHTS -> sessionDao.markSent(id, sentAt, sentEditedAt)
+            SessionKind.CARDIO -> cardioSessionDao.markSent(id, sentAt, sentEditedAt)
+        }
     }
 
     /**
@@ -313,6 +345,9 @@ class TrainingRepository private constructor(
             name = "Workout $date",
             date = date,
             createdAt = System.currentTimeMillis(),
+            // A fresh session: in progress, and nothing about it has been sent anywhere.
+            completedAt = null,
+            lastSentAt = null,
             exercises = source.exercises.map { exercise ->
                 exercise.copy(
                     sets = exercise.sets.map { set ->
@@ -350,6 +385,8 @@ class TrainingRepository private constructor(
             date = java.time.LocalDate.parse(row.session.date),
             createdAt = row.session.createdAt,
             updatedAt = row.session.updatedAt,
+            completedAt = row.session.completedAt,
+            lastSentAt = row.session.lastSentAt,
             exercises = row.exercises
                 .sortedBy { it.exercise.orderIndex }
                 .map { exerciseWithSets ->
@@ -455,6 +492,8 @@ private fun CardioSessionEntity.toModel(): CardioSession = CardioSession(
     pace = pace,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    completedAt = completedAt,
+    lastSentAt = lastSentAt,
 )
 
 private fun CardioSession.toEntity(): CardioSessionEntity = CardioSessionEntity(
@@ -466,6 +505,8 @@ private fun CardioSession.toEntity(): CardioSessionEntity = CardioSessionEntity(
     pace = pace,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    completedAt = completedAt,
+    lastSentAt = lastSentAt,
 )
 
 private fun WorkoutSession.toEntities(): Pair<WorkoutSessionEntity, List<Pair<LoggedWeightExerciseEntity, List<WeightSetEntity>>>> {
@@ -475,6 +516,8 @@ private fun WorkoutSession.toEntities(): Pair<WorkoutSessionEntity, List<Pair<Lo
         date = date.toString(),
         createdAt = createdAt,
         updatedAt = updatedAt,
+        completedAt = completedAt,
+        lastSentAt = lastSentAt,
     )
     val exercisesWithSets = exercises.mapIndexed { exerciseIndex, exercise ->
         val exerciseEntity = LoggedWeightExerciseEntity(
@@ -543,6 +586,14 @@ private fun defaultIntervalSchemes(): List<IntervalScheme> = listOf(
     IntervalScheme(id = "hiit-30-30", name = "HIIT 30/30", workSeconds = 30, restSeconds = 30, rounds = 10),
 )
 
+
+private fun DeliveryStateRow.toDeliveryState(kind: SessionKind): DeliveryState = DeliveryState(
+    sessionId = id,
+    kind = kind,
+    lastEditedAt = updatedAt,
+    completedAt = completedAt,
+    sentEditedAt = sentUpdatedAt,
+)
 
 private fun setStatusFromStorage(raw: String): SetStatus =
     SetStatus.entries.firstOrNull { it.name == raw } ?: SetStatus.LOGGED

@@ -1,5 +1,6 @@
 package com.thelightphone.training.model
 
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.RoomDatabase
 
@@ -13,7 +14,11 @@ import androidx.room.RoomDatabase
         IntervalPresetEntity::class,
         CardioSessionEntity::class,
     ],
-    version = 11,
+    version = 12,
+    // 11 -> 12: completed_at, last_sent_at and sent_updated_at on both session tables, for the
+    // coach webhook. All nullable with no default, so existing rows read as "in progress, never
+    // sent" -- the webhook's activeSince cutoff is what stops it sending old history.
+    autoMigrations = [AutoMigration(from = 11, to = 12)],
     // Writes a JSON snapshot of this schema to src/main/assets/schemas/ on every build (see
     // room.schemaLocation in build.gradle.kts). Commit it with every version bump.
     //

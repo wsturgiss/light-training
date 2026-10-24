@@ -50,6 +50,7 @@ import com.thelightphone.training.model.WeightUnit
 import com.thelightphone.training.model.WorkoutSession
 import com.thelightphone.training.model.trainingRepository
 import com.thelightphone.training.model.weightUnitFromStorage
+import com.thelightphone.training.webhook.CoachWebhook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,10 +58,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val detailDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
+private val detailTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 private const val CARDIO_MUSCLE_GROUP_NAME = "Cardio"
 
 /** Which sub-screen of the session detail flow is currently shown. */
@@ -102,6 +108,9 @@ data class SessionDetailUiState(
 ) {
     val hasLoggedData: Boolean
         get() = session?.exercises?.any { it.sets.isNotEmpty() } ?: false
+
+    val hasLoggedSets: Boolean
+        get() = session?.exercises?.any { exercise -> exercise.sets.any { it.status == SetStatus.LOGGED } } ?: false
 }
 
 private const val DEFAULT_REPS = 10
@@ -110,10 +119,20 @@ class SessionDetailViewModel(
     private val sessionId: String,
     private val dataStore: DataStore<Preferences>,
     private val repository: TrainingRepository,
+    /** Asks the coach webhook to send what's due; see [CoachWebhook.requestSend]. */
+    private val requestWebhookSend: suspend () -> Unit,
 ) : LightViewModel<Unit>() {
 
     private val _uiState = MutableStateFlow(SessionDetailUiState())
     val uiState: StateFlow<SessionDetailUiState> = _uiState.asStateFlow()
+
+    /** Serialises writes, so "Complete workout" lands after any edit made just before it. */
+    private val writeLock = Mutex()
+
+    /** Whether the stored session is complete. Tracked separately from [uiState]'s copy, which
+     * is only read once and so would miss a completion made from this screen. */
+    @Volatile
+    private var completed = false
 
     init {
         reload()
@@ -133,6 +152,7 @@ class SessionDetailViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             val unit = weightUnitFromStorage(dataStore.data.first()[TrainingPreferences.WEIGHT_UNIT])
             val session = repository.getSession(sessionId)
+            completed = session?.isCompleted == true
             _uiState.update { it.copy(weightUnit = unit, session = session, loading = false) }
         }
     }
@@ -375,9 +395,31 @@ class SessionDetailViewModel(
         _uiState.update { it.copy(errorModal = null) }
     }
 
+    /**
+     * Marks the session complete and sends it to the coach webhook (if one is set). Returns
+     * false, showing why, when there's nothing to complete yet.
+     */
+    suspend fun completeWorkout(): Boolean {
+        if (!_uiState.value.hasLoggedSets) {
+            _uiState.update { it.copy(errorModal = "Log at least one set before completing the workout.") }
+            return false
+        }
+        withContext(Dispatchers.IO) {
+            writeLock.withLock {
+                repository.completeSession(sessionId)
+                completed = true
+            }
+            requestWebhookSend()
+        }
+        return true
+    }
+
     private fun persist(session: WorkoutSession) {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.updateSession(session)
+            writeLock.withLock { repository.updateSession(session) }
+            // Editing a completed session re-sends it straight away; an in-progress one waits
+            // for "Complete workout" or the webhook's idle fallback.
+            if (completed) requestWebhookSend()
         }
     }
 }
@@ -393,7 +435,9 @@ class SessionDetailScreen(
     private val repository = lightContext.trainingRepository()
 
     override fun createViewModel(): SessionDetailViewModel =
-        SessionDetailViewModel(sessionId, lightContext.dataStore, repository)
+        SessionDetailViewModel(sessionId, lightContext.dataStore, repository) {
+            CoachWebhook.requestSend(lightContext)
+        }
 
     @Composable
     override fun Content() {
@@ -416,6 +460,11 @@ class SessionDetailScreen(
                         onConfirmSuggestedSet = viewModel::confirmSuggestedSet,
                         onAddExercise = viewModel::startAddExercise,
                         onManageExercises = viewModel::startManageExercises,
+                        onComplete = {
+                            viewModel.viewModelScope.launch {
+                                if (viewModel.completeWorkout()) goBack(Unit)
+                            }
+                        },
                         onScrolledToLatestExercise = viewModel::consumeScrollToLatestExercise,
                     )
 
@@ -491,6 +540,7 @@ private fun SessionOverviewContent(
     onConfirmSuggestedSet: (Int, Int) -> Unit,
     onAddExercise: () -> Unit,
     onManageExercises: () -> Unit,
+    onComplete: () -> Unit,
     onScrolledToLatestExercise: () -> Unit,
 ) {
     val session = state.session
@@ -536,8 +586,16 @@ private fun SessionOverviewContent(
                         text = session.date.format(detailDateFormatter),
                         variant = LightTextVariant.Detail,
                         lighten = true,
-                        modifier = Modifier.padding(bottom = 16.dp),
+                        modifier = Modifier.padding(bottom = if (session.isCompleted) 4.dp else 16.dp),
                     )
+                    completionSummary(session)?.let { summary ->
+                        LightText(
+                            text = summary,
+                            variant = LightTextVariant.Fine,
+                            lighten = true,
+                            modifier = Modifier.padding(bottom = 16.dp),
+                        )
+                    }
 
                     if (session.exercises.isEmpty()) {
                         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 32.dp)) {
@@ -664,10 +722,28 @@ private fun SessionOverviewContent(
                     onClick = onManageExercises,
                     contentDescription = "Manage Session",
                 ),
+            ) + listOfNotNull(
+                // Once complete there's nothing left to complete: edits re-send by themselves.
+                LightBarButton.LightIcon(
+                    icon = LightIcons.ACCEPT,
+                    onClick = onComplete,
+                    contentDescription = "Complete workout",
+                ).takeIf { session != null && !session.isCompleted },
             ),
         )
     }
 }
+
+/** "Completed 6:42 PM", plus when the coach webhook last took it; null while in progress. */
+private fun completionSummary(session: WorkoutSession): String? {
+    val completedAt = session.completedAt ?: return null
+    val completed = "Completed ${formatLocalTime(completedAt)}"
+    val sent = session.lastSentAt?.let { " - sent to coach ${formatLocalTime(it)}" }.orEmpty()
+    return completed + sent
+}
+
+private fun formatLocalTime(epochMillis: Long): String =
+    Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).format(detailTimeFormatter)
 
 @Composable
 private fun SessionPickExerciseContent(
