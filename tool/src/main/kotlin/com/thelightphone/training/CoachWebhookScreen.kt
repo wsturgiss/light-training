@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
+import com.thelightphone.sdk.LightQrCodeScanner
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
@@ -35,6 +36,7 @@ import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.training.webhook.CoachWebhook
 import com.thelightphone.training.webhook.CoachWebhookClient
+import com.thelightphone.training.webhook.CoachWebhookQr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,6 +58,12 @@ sealed class CoachWebhookMode {
     /** Always opens empty: the stored token is never read back into the UI. */
     data object EditToken : CoachWebhookMode()
     data object ConfirmRemove : CoachWebhookMode()
+
+    /** Camera preview from the SDK's QR scanner. */
+    data object ScanQr : CoachWebhookMode()
+
+    /** What a scanned code would save, shown before anything is saved. */
+    data class ConfirmScan(val url: String, val token: String?) : CoachWebhookMode()
 }
 
 data class CoachWebhookUiState(
@@ -144,6 +152,35 @@ class CoachWebhookViewModel(
         viewModelScope.launch { CoachWebhook.requestSend(lightContext) }
     }
 
+    fun startScan() = _uiState.update { it.copy(mode = CoachWebhookMode.ScanQr) }
+
+    fun onQrScanned(raw: String) {
+        when (val result = CoachWebhookQr.parse(raw)) {
+            is CoachWebhookQr.ParseResult.Success -> _uiState.update {
+                it.copy(mode = CoachWebhookMode.ConfirmScan(result.config.url, result.config.token))
+            }
+            is CoachWebhookQr.ParseResult.Failure -> _uiState.update {
+                it.copy(mode = CoachWebhookMode.Overview, errorModal = result.reason)
+            }
+        }
+    }
+
+    /** Saves the scanned URL and token together. A code without a token removes the stored one:
+     * the code describes the whole configuration, and the confirmation screen says so. */
+    fun confirmScan() {
+        val scan = _uiState.value.mode as? CoachWebhookMode.ConfirmScan ?: return
+        CoachWebhookClient.validateUrl(scan.url)?.let { problem ->
+            _uiState.update { it.copy(mode = CoachWebhookMode.Overview, errorModal = problem) }
+            return
+        }
+        _uiState.update { it.copy(mode = CoachWebhookMode.Overview) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { tokenStore.write(scan.token) }
+            refreshHasToken()
+            CoachWebhook.saveUrl(lightContext, scan.url)
+        }
+    }
+
     fun dismissError() = _uiState.update { it.copy(errorModal = null) }
 }
 
@@ -171,14 +208,30 @@ class CoachWebhookScreen(
                     .fillMaxSize()
                     .background(LightThemeTokens.colors.background),
             ) {
-                when (state.mode) {
+                when (val mode = state.mode) {
                     CoachWebhookMode.Overview -> OverviewContent(
                         state = state,
                         onBack = { goBack(Unit) },
                         onEditUrl = viewModel::startEditUrl,
                         onEditToken = viewModel::startEditToken,
+                        onScan = viewModel::startScan,
                         onSendNow = viewModel::sendNow,
                         onRemove = viewModel::startRemove,
+                    )
+
+                    CoachWebhookMode.ScanQr -> LightQrCodeScanner(
+                        title = "Scan webhook code",
+                        onScanned = viewModel::onQrScanned,
+                        onBack = viewModel::backToOverview,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
+                    is CoachWebhookMode.ConfirmScan -> ConfirmScanContent(
+                        url = mode.url,
+                        token = mode.token,
+                        hasStoredToken = state.hasToken,
+                        onCancel = viewModel::backToOverview,
+                        onConfirm = viewModel::confirmScan,
                     )
 
                     CoachWebhookMode.EditUrl -> LightTextInputEditor(
@@ -223,6 +276,7 @@ private fun OverviewContent(
     onBack: () -> Unit,
     onEditUrl: () -> Unit,
     onEditToken: () -> Unit,
+    onScan: () -> Unit,
     onSendNow: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -261,9 +315,15 @@ private fun OverviewContent(
             }
         }
 
-        if (state.isActive) {
-            LightBottomBar(
-                items = listOf(
+        LightBottomBar(
+            items = listOf(
+                LightBarButton.LightIcon(
+                    icon = LightIcons.CAMERA,
+                    onClick = onScan,
+                    contentDescription = "Scan QR code",
+                ),
+            ) + if (state.isActive) {
+                listOf(
                     LightBarButton.LightIcon(
                         icon = LightIcons.SEND,
                         onClick = onSendNow,
@@ -274,9 +334,72 @@ private fun OverviewContent(
                         onClick = onRemove,
                         contentDescription = "Remove webhook",
                     ),
-                ),
-            )
+                )
+            } else {
+                emptyList()
+            },
+        )
+    }
+}
+
+@Composable
+private fun ConfirmScanContent(
+    url: String,
+    token: String?,
+    hasStoredToken: Boolean,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val tokenText = when {
+        token != null -> CoachWebhookQr.maskToken(token)
+        hasStoredToken -> "None - the saved token will be removed"
+        else -> "None"
+    }
+    Column(modifier = Modifier.fillMaxSize()) {
+        LightTopBar(
+            leftButton = LightBarButton.LightIcon(
+                icon = LightIcons.BACK,
+                onClick = onCancel,
+                contentDescription = "Cancel",
+            ),
+            center = LightTopBarCenter.Text("Use this webhook?"),
+        )
+
+        Column(modifier = Modifier.weight(1f)) {
+            LightScrollView(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(UiConstants.SpacedScrollPadding),
+            ) {
+                LightText(text = "URL", variant = LightTextVariant.Fine, lighten = true)
+                LightText(
+                    text = url,
+                    variant = LightTextVariant.Copy,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 20.dp),
+                )
+                LightText(text = "Bearer token", variant = LightTextVariant.Fine, lighten = true)
+                LightText(
+                    text = tokenText,
+                    variant = LightTextVariant.Copy,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
+
+        LightBottomBar(
+            items = listOf(
+                LightBarButton.LightIcon(
+                    icon = LightIcons.DENY,
+                    onClick = onCancel,
+                    contentDescription = "Cancel",
+                ),
+                LightBarButton.LightIcon(
+                    icon = LightIcons.ACCEPT,
+                    onClick = onConfirm,
+                    contentDescription = "Save",
+                ),
+            ),
+        )
     }
 }
 

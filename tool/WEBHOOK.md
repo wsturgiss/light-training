@@ -93,3 +93,22 @@ Never logged, never in the payload, never in a status message, never in backups:
   manifest), but it could only ever copy ciphertext; the Keystore key never leaves the device.
 - The settings screen never reads it back. The SDK's text editor has no masked mode, so it is
   visible while being typed.
+
+## Setting it up from a QR code
+
+**Settings > Coach Webhook > camera button** opens the SDK's own `LightQrCodeScanner` (from
+`sdk/client`, which asks for the camera permission through the SDK server; it is CameraX + ML Kit
+inside the SDK, so the tool adds no camera dependency of its own, only the `CAMERA` permission in
+`lighttool.toml`). `CoachWebhookQr` reads either:
+
+- `{"url": "https://...", "token": "..."}` -- `token` optional, other keys ignored; or
+- a bare `https://...` URL.
+
+Anything that isn't an http(s) URL is rejected as "not a webhook code". The scanned URL and a
+masked token are shown for confirmation before anything is saved, and the URL then goes through
+the same https-only check as typing it. A code without a token removes any saved token; the
+confirmation screen says so.
+
+Generate a code with `scripts/make-webhook-qr.sh https://coach.example.com/hook [out.png]`. The
+token comes from `WEBHOOK_TOKEN` or `--ask-token` (hidden prompt), never argv. The PNG contains
+the token in the clear, so delete it once scanned.
