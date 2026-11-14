@@ -35,7 +35,10 @@ import com.thelightphone.training.model.DistanceUnit
 import com.thelightphone.training.model.TrainingPreferences
 import com.thelightphone.training.model.TrainingRepository
 import com.thelightphone.training.model.WorkoutSession
+import com.thelightphone.training.heartrate.HeartRateAutoMatch
+import com.thelightphone.training.heartrate.LastRun
 import com.thelightphone.training.model.distanceUnitFromStorage
+import com.thelightphone.training.model.heartRateConfigFrom
 import com.thelightphone.training.model.trainingRepository
 import com.thelightphone.training.webhook.CoachWebhook
 import androidx.lifecycle.viewModelScope
@@ -116,7 +119,17 @@ class HomeScreenViewModel(
         return repository.copySession(sourceId)?.id ?: createAndInsertNewSession()
     }
 
+    /** Attaches heart rate to recent sessions when the source is reachable; silent otherwise
+     * (off home Wi-Fi it simply tries again on a later show). Throttled by [LastRun.process]. */
+    private fun autoMatchHeartRate() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val config = heartRateConfigFrom(dataStore.data.first())
+            HeartRateAutoMatch(repository).runIfDue(config, LastRun.process)
+        }
+    }
+
     private fun reloadSessions() {
+        autoMatchHeartRate()
         viewModelScope.launch(Dispatchers.IO) {
             repository.ensureSeeded()
             val weightSessions = repository.listSessions().map { LoggedActivity.Weight(it) }

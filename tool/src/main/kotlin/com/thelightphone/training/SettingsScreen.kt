@@ -697,6 +697,7 @@ class SettingsScreen(
                     SettingsMode.Menu -> MenuContent(
                         state = state,
                         onBack = { goBack(Unit) },
+                        onHeartRate = { navigateTo(screenFactory = { HeartRateSettingsScreen(it) }) },
                         onMuscleGroups = viewModel::goToMuscleGroups,
                         onExercises = viewModel::goToExercises,
                         onIntervalSchemes = viewModel::goToIntervalSchemes,
@@ -842,6 +843,7 @@ class SettingsScreen(
 private fun MenuContent(
     state: SettingsUiState,
     onBack: () -> Unit,
+    onHeartRate: () -> Unit,
     onMuscleGroups: () -> Unit,
     onExercises: () -> Unit,
     onIntervalSchemes: () -> Unit,
@@ -878,6 +880,7 @@ private fun MenuContent(
                 value = if (state.coachWebhookActive) "ON" else "OFF",
                 onClick = onCoachWebhook,
             )
+            SettingsMenuRow(title = "Heart Rate", subtitle = "Whoop via whoop-poc", onClick = onHeartRate)
         }
     }
 }

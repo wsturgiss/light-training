@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
+import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.LightText
@@ -32,8 +33,10 @@ import com.thelightphone.training.model.CardioSession
 import com.thelightphone.training.model.DistanceUnit
 import com.thelightphone.training.model.TrackedField
 import com.thelightphone.training.model.TrainingPreferences
+import com.thelightphone.training.model.SessionHeartRate
 import com.thelightphone.training.model.TrainingRepository
 import com.thelightphone.training.model.distanceUnitFromStorage
+import com.thelightphone.training.model.heartRateConfigFrom
 import com.thelightphone.training.model.trainingRepository
 import com.thelightphone.training.webhook.CoachWebhook
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +71,8 @@ data class CardioSessionDetailUiState(
     val distanceUnit: DistanceUnit = DistanceUnit.KM,
     val draftDurationSeconds: Int? = null,
     val draftDistanceTenths: Int? = null,
+    val heartRate: SessionHeartRate? = null,
+    val heartRateConfigured: Boolean = false,
 ) {
     val draftPace: String?
         get() {
@@ -104,6 +109,21 @@ class CardioSessionDetailViewModel(
                     loading = false,
                 )
             }
+        }
+        reloadHeartRate()
+    }
+
+    /** Back from HeartRateScreen (or anywhere): the heart rate may have changed. */
+    override fun onScreenShow(screen: SimpleLightScreen<Unit>) {
+        super.onScreenShow(screen)
+        reloadHeartRate()
+    }
+
+    private fun reloadHeartRate() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val heartRate = repository.heartRate(sessionId)
+            val configured = heartRateConfigFrom(dataStore.data.first()) != null
+            _uiState.update { it.copy(heartRate = heartRate, heartRateConfigured = configured) }
         }
     }
 
@@ -253,6 +273,7 @@ class CardioSessionDetailScreen(
                     state = state,
                     onBack = { goBack(Unit) },
                     onManage = viewModel::startManage,
+                    onOpenHeartRate = { navigateTo(screenFactory = { HeartRateScreen(it, sessionId) }) },
                 )
             }
         }
@@ -264,6 +285,7 @@ private fun CardioSessionOverviewContent(
     state: CardioSessionDetailUiState,
     onBack: () -> Unit,
     onManage: () -> Unit,
+    onOpenHeartRate: () -> Unit,
 ) {
     val session = state.session
 
@@ -312,6 +334,7 @@ private fun CardioSessionOverviewContent(
                         )
                     }
                     session.pace?.let { DetailRow(label = "Pace", value = it) }
+                    HeartRateRow(state.heartRate, state.heartRateConfigured, onOpenHeartRate)
                 }
             }
         }

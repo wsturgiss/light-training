@@ -1,0 +1,359 @@
+package com.thelightphone.training
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.lifecycle.viewModelScope
+import com.thelightphone.sdk.LightScreen
+import com.thelightphone.sdk.LightViewModel
+import com.thelightphone.sdk.SealedLightActivity
+import com.thelightphone.sdk.ui.LightBarButton
+import com.thelightphone.sdk.ui.LightBottomBar
+import com.thelightphone.sdk.ui.LightIcons
+import com.thelightphone.sdk.ui.LightScrollView
+import com.thelightphone.sdk.ui.LightText
+import com.thelightphone.sdk.ui.LightTextVariant
+import com.thelightphone.sdk.ui.LightTheme
+import com.thelightphone.sdk.ui.LightThemeController
+import com.thelightphone.sdk.ui.LightThemeTokens
+import com.thelightphone.sdk.ui.LightTopBar
+import com.thelightphone.sdk.ui.LightTopBarCenter
+import com.thelightphone.training.heartrate.FetchResult
+import com.thelightphone.training.heartrate.HeartRateConfig
+import com.thelightphone.training.heartrate.HrPeriod
+import com.thelightphone.training.heartrate.MatchResult
+import com.thelightphone.training.heartrate.SessionWindow
+import com.thelightphone.training.heartrate.WHOOP_POC_SOURCE
+import com.thelightphone.training.heartrate.WORKOUTS_MAX_WINDOW_SECONDS
+import com.thelightphone.training.heartrate.WhoopPocClient
+import com.thelightphone.training.heartrate.heartRateLine
+import com.thelightphone.training.heartrate.matchSession
+import com.thelightphone.training.heartrate.overlaps
+import com.thelightphone.training.heartrate.periodDetail
+import com.thelightphone.training.heartrate.periodTitle
+import com.thelightphone.training.heartrate.pickerOrder
+import com.thelightphone.training.heartrate.sourceLine
+import com.thelightphone.training.heartrate.timeSpan
+import com.thelightphone.training.heartrate.zoneLines
+import com.thelightphone.training.model.SessionHeartRate
+import com.thelightphone.training.model.TrainingRepository
+import com.thelightphone.training.model.heartRateConfigFrom
+import com.thelightphone.training.model.trainingRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.ZoneId
+
+/** How far either side of a session the picker looks for periods. */
+private const val PICKER_RANGE_SECONDS = 86400L
+
+/** The picker's periods, or why there aren't any. */
+sealed interface PeriodsState {
+    data object Idle : PeriodsState
+    data object NotConfigured : PeriodsState
+    data object Loading : PeriodsState
+    data class Unavailable(val result: FetchResult) : PeriodsState
+
+    /** [match] is this session's result; [periods] the picker's rows in display order. */
+    data class Loaded(val match: MatchResult, val periods: List<HrPeriod>) : PeriodsState
+}
+
+data class HeartRateUiState(
+    val loading: Boolean = true,
+    val heartRate: SessionHeartRate? = null,
+    val window: SessionWindow? = null,
+    /** Choosing a different period for a session that already has one. */
+    val changing: Boolean = false,
+    val periods: PeriodsState = PeriodsState.Idle,
+) {
+    val attached: SessionHeartRate.Attached? get() = heartRate as? SessionHeartRate.Attached
+    val showPicker: Boolean get() = !loading && (attached == null || changing)
+}
+
+class HeartRateViewModel(
+    private val sessionId: String,
+    private val dataStore: DataStore<Preferences>,
+    private val repository: TrainingRepository,
+) : LightViewModel<Unit>() {
+
+    private val _uiState = MutableStateFlow(HeartRateUiState())
+    val uiState: StateFlow<HeartRateUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val heartRate = repository.heartRate(sessionId)
+            val window = repository.sessionWindow(sessionId)
+            _uiState.update { it.copy(loading = false, heartRate = heartRate, window = window) }
+            if (heartRate !is SessionHeartRate.Attached) loadPeriods()
+        }
+    }
+
+    fun startChange() {
+        _uiState.update { it.copy(changing = true) }
+        viewModelScope.launch(Dispatchers.IO) { loadPeriods() }
+    }
+
+    fun cancelChange() {
+        _uiState.update { it.copy(changing = false) }
+    }
+
+    fun refresh() {
+        viewModelScope.launch(Dispatchers.IO) { loadPeriods() }
+    }
+
+    fun pick(period: HrPeriod) {
+        set(SessionHeartRate.Attached(period.toSummary(), auto = false))
+    }
+
+    fun decline() {
+        set(SessionHeartRate.Declined)
+    }
+
+    /** Declining shows the picker, so its periods are fetched if they haven't been yet. */
+    private fun set(value: SessionHeartRate) {
+        _uiState.update { it.copy(heartRate = value, changing = false) }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.setHeartRate(sessionId, value)
+            if (value == SessionHeartRate.Declined && _uiState.value.periods == PeriodsState.Idle) loadPeriods()
+        }
+    }
+
+    /**
+     * Fetches the periods around this session. A session with no heart rate that exactly one
+     * period fits gets it attached here, as auto-match would have.
+     */
+    private suspend fun loadPeriods() {
+        val config: HeartRateConfig? = heartRateConfigFrom(dataStore.data.first())
+        if (config == null) {
+            _uiState.update { it.copy(periods = PeriodsState.NotConfigured) }
+            return
+        }
+        _uiState.update { it.copy(periods = PeriodsState.Loading) }
+        val state = _uiState.value
+        val nowUnix = System.currentTimeMillis() / 1000
+        val window = state.window
+        val until = window?.let { minOf(nowUnix, it.endUnix + PICKER_RANGE_SECONDS) } ?: nowUnix
+        val since = window?.let { it.startUnix - PICKER_RANGE_SECONDS } ?: (until - 7 * 86400)
+        val result = WhoopPocClient(config).fetch(since.coerceAtLeast(until - WORKOUTS_MAX_WINDOW_SECONDS + 60), until)
+        if (result !is FetchResult.Ok) {
+            _uiState.update { it.copy(periods = PeriodsState.Unavailable(result)) }
+            return
+        }
+        val own = state.attached?.summary?.sourceId
+        val claimed = repository.claimedSourceIds(WHOOP_POC_SOURCE) - setOfNotNull(own)
+        val match = window?.let { matchSession(it, result.periods, result.newestUnix, claimed) } ?: MatchResult.NoMatch
+        _uiState.update { it.copy(periods = PeriodsState.Loaded(match, pickerOrder(window, result.periods, claimed))) }
+        if (state.heartRate == null && match is MatchResult.Single) {
+            val value = SessionHeartRate.Attached(match.period.toSummary(), auto = true)
+            repository.setHeartRate(sessionId, value)
+            _uiState.update { it.copy(heartRate = value) }
+        }
+    }
+}
+
+/** A session's heart rate: what is attached, or the periods to pick from. */
+class HeartRateScreen(
+    sealedActivity: SealedLightActivity,
+    private val sessionId: String,
+) : LightScreen<Unit, HeartRateViewModel>(sealedActivity) {
+
+    override val viewModelClass: Class<HeartRateViewModel>
+        get() = HeartRateViewModel::class.java
+
+    private val repository = lightContext.trainingRepository()
+
+    override fun createViewModel(): HeartRateViewModel =
+        HeartRateViewModel(sessionId, lightContext.dataStore, repository)
+
+    @Composable
+    override fun Content() {
+        val state by viewModel.uiState.collectAsState()
+        val themeColors by LightThemeController.colors.collectAsState()
+        val zone = ZoneId.systemDefault()
+
+        LightTheme(colors = themeColors) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(LightThemeTokens.colors.background),
+            ) {
+                LightTopBar(
+                    leftButton = LightBarButton.LightIcon(
+                        icon = LightIcons.BACK,
+                        onClick = { if (state.changing) viewModel.cancelChange() else goBack(Unit) },
+                        contentDescription = "Back",
+                    ),
+                    center = LightTopBarCenter.Text(if (state.changing) "Pick heart rate" else "Heart rate"),
+                )
+
+                Column(modifier = Modifier.weight(1f)) {
+                    val attached = state.attached
+                    when {
+                        state.loading -> Unit
+                        attached != null && !state.changing -> AttachedContent(attached, zone)
+                        else -> PickerContent(state, zone, onPick = viewModel::pick, onDecline = viewModel::decline)
+                    }
+                }
+
+                LightBottomBar(
+                    items = when {
+                        state.loading -> emptyList()
+                        state.showPicker -> listOf(
+                            LightBarButton.LightIcon(
+                                icon = LightIcons.REFRESH,
+                                onClick = viewModel::refresh,
+                                contentDescription = "Check again",
+                            ),
+                        )
+                        else -> listOf(
+                            LightBarButton.LightIcon(
+                                icon = LightIcons.PENCIL,
+                                onClick = viewModel::startChange,
+                                contentDescription = "Pick a different period",
+                            ),
+                            LightBarButton.LightIcon(
+                                icon = LightIcons.TRASH,
+                                onClick = viewModel::decline,
+                                contentDescription = "No heart rate for this session",
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachedContent(attached: SessionHeartRate.Attached, zone: ZoneId) {
+    val s = attached.summary
+    LightScrollView(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 32.dp, vertical = 16.dp),
+    ) {
+        DetailRow(label = "Average", value = "${s.avgBpm} bpm")
+        DetailRow(label = "Max", value = "${s.maxBpm} bpm")
+        DetailRow(label = "Time", value = timeSpan(s.startUnix, s.endUnix, zone))
+        val zones = zoneLines(s)
+        if (zones.isNotEmpty()) DetailRow(label = "Time in zone", value = zones.joinToString("\n"))
+        LightText(
+            text = sourceLine(attached),
+            variant = LightTextVariant.Detail,
+            lighten = true,
+        )
+    }
+}
+
+@Composable
+private fun PickerContent(
+    state: HeartRateUiState,
+    zone: ZoneId,
+    onPick: (HrPeriod) -> Unit,
+    onDecline: () -> Unit,
+) {
+    LightScrollView(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(UiConstants.SpacedScrollPadding),
+    ) {
+        val periods = state.periods
+        StatusText(statusMessage(state))
+        if (periods is PeriodsState.Loaded) {
+            val (fit, rest) = periods.periods.partition { p -> state.window?.let { overlaps(p, it) } == true }
+            PeriodSection("Overlapping this session", fit, zone, onPick)
+            PeriodSection(if (fit.isEmpty()) "Recent periods" else "Other recent periods", rest, zone, onPick)
+        }
+        if (state.heartRate != SessionHeartRate.Declined) {
+            LightEditableRow(
+                label = "No heart rate for this session",
+                onClick = onDecline,
+                editable = false,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PeriodSection(title: String, periods: List<HrPeriod>, zone: ZoneId, onPick: (HrPeriod) -> Unit) {
+    if (periods.isEmpty()) return
+    LightText(
+        text = title,
+        variant = LightTextVariant.Fine,
+        lighten = true,
+        modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
+    )
+    periods.forEach { p ->
+        LightEditableRow(
+            label = periodTitle(p, zone),
+            subscript = periodDetail(p),
+            onClick = { onPick(p) },
+            editable = false,
+        )
+    }
+}
+
+@Composable
+private fun StatusText(text: String?) {
+    if (text == null) return
+    LightText(
+        text = text,
+        variant = LightTextVariant.Detail,
+        lighten = true,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+    )
+}
+
+/**
+ * The "Heart rate" row on a session's overview. Hidden when no source is configured and the
+ * session has no heart rate, so people who don't use one never see it.
+ */
+@Composable
+internal fun HeartRateRow(heartRate: SessionHeartRate?, sourceConfigured: Boolean, onClick: () -> Unit) {
+    if (!sourceConfigured && heartRate == null) return
+    LightEditableRow(
+        superscript = "Heart rate",
+        label = heartRateLine(heartRate),
+        onClick = onClick,
+        editable = false,
+        modifier = Modifier.padding(bottom = 12.dp),
+    )
+}
+
+/** What the picker says above its rows. */
+internal fun statusMessage(state: HeartRateUiState): String? {
+    val declined = if (state.heartRate == SessionHeartRate.Declined) "Marked as no heart rate. " else ""
+    val body = when (val p = state.periods) {
+        PeriodsState.Idle, PeriodsState.Loading -> "Looking for heart-rate periods…"
+        PeriodsState.NotConfigured -> "Set the whoop-poc address and token in Settings → Heart Rate."
+        is PeriodsState.Unavailable -> when (p.result) {
+            FetchResult.Unreachable -> "Can't reach whoop-poc. It needs home Wi-Fi and the laptop's API in LAN mode. Try again later."
+            FetchResult.Unauthorized -> "whoop-poc refused the token. Check it in Settings → Heart Rate."
+            is FetchResult.Failed -> p.result.message
+            is FetchResult.Ok -> null
+        }
+        is PeriodsState.Loaded -> when {
+            state.window == null -> "This session has no recorded start time. Pick its period."
+            p.match is MatchResult.Pending -> "Whoop hasn't synced past this session yet, so it may change. Pick one now or check again later."
+            p.match is MatchResult.Ambiguous -> "${p.match.periods.size} heart-rate periods overlap this session. Pick one."
+            p.match is MatchResult.Single && state.changing -> "Pick a different period."
+            p.periods.isEmpty() -> "No heart-rate periods around this session."
+            else -> "No heart-rate period overlaps this session. Pick one if it belongs here."
+        }
+    }
+    return body?.let { declined + it }
+}
