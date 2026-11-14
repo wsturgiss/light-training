@@ -2,6 +2,7 @@ package com.thelightphone.training.backup
 
 import com.thelightphone.toolmanager.LightFileProvider
 import com.thelightphone.training.model.CardioSession
+import com.thelightphone.training.model.SessionHeartRate
 import com.thelightphone.training.model.LoggedWeightExercise
 import com.thelightphone.training.model.SetStatus
 import com.thelightphone.training.model.WorkoutSession
@@ -50,7 +51,7 @@ internal class SessionExportStore(
 ) {
 
     /** Writes [session]'s export, replacing any previous file for the same session. */
-    fun writeWorkout(session: WorkoutSession) {
+    fun writeWorkout(session: WorkoutSession, heartRate: SessionHeartRate? = null) {
         val payload = WorkoutJson(
             id = session.id,
             name = session.name,
@@ -66,6 +67,7 @@ internal class SessionExportStore(
                     sets = exercise.loggedSets().map { SetJson(reps = it.reps, weightKg = it.weightKg) },
                 )
             },
+            heartRate = heartRate?.toJson(),
         )
         write(
             id = session.id,
@@ -80,7 +82,7 @@ internal class SessionExportStore(
      * so the file stands on its own in cloud storage rather than referencing an exercise id the
      * reader has no way to look up.
      */
-    fun writeCardio(session: CardioSession, exerciseName: String) {
+    fun writeCardio(session: CardioSession, exerciseName: String, heartRate: SessionHeartRate? = null) {
         val payload = CardioJson(
             id = session.id,
             exercise = exerciseName,
@@ -91,6 +93,7 @@ internal class SessionExportStore(
             duration = formatDuration(session.durationSeconds),
             distanceKm = session.distanceKm,
             pace = session.pace,
+            heartRate = heartRate?.toJson(),
         )
         write(
             id = session.id,
@@ -281,6 +284,7 @@ private data class WorkoutJson(
     val updatedAt: String?,
     val totalSets: Int,
     val exercises: List<ExerciseJson>,
+    val heartRate: HeartRateJson? = null,
 )
 
 @Serializable
@@ -295,7 +299,37 @@ private data class CardioJson(
     val duration: String,
     val distanceKm: Double? = null,
     val pace: String? = null,
+    val heartRate: HeartRateJson? = null,
 )
+
+/** A session's heart rate. `none: true` when the user said it has none; otherwise the summary,
+ * with `matched` "auto" or "manual". */
+@Serializable
+private data class HeartRateJson(
+    val none: Boolean = false,
+    val source: String? = null,
+    val sourceId: String? = null,
+    val start: String? = null,
+    val end: String? = null,
+    val avgBpm: Int? = null,
+    val maxBpm: Int? = null,
+    val zoneSeconds: Map<String, Int>? = null,
+    val matched: String? = null,
+)
+
+private fun SessionHeartRate.toJson(): HeartRateJson = when (this) {
+    SessionHeartRate.Declined -> HeartRateJson(none = true)
+    is SessionHeartRate.Attached -> HeartRateJson(
+        source = summary.source,
+        sourceId = summary.sourceId,
+        start = Instant.ofEpochSecond(summary.startUnix).toString(),
+        end = Instant.ofEpochSecond(summary.endUnix).toString(),
+        avgBpm = summary.avgBpm,
+        maxBpm = summary.maxBpm,
+        zoneSeconds = summary.zoneSeconds.toSortedMap(),
+        matched = if (auto) "auto" else "manual",
+    )
+}
 
 /**
  * Only sets the user actually recorded. SUGGESTED sets are templates copied from an earlier

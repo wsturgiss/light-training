@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-private const val T0 = 1_763_037_180L          // 2026-11-13 07:33 EST
+private const val T0 = 1_794_573_180L          // 2026-11-13 07:33 EST
 
 internal fun period(id: String, start: Long, minutes: Int, avg: Int = 140, max: Int = 156) =
     HrPeriod(id, start, start + minutes * 60L, avg, max, mapOf("Z2" to minutes * 60))

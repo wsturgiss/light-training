@@ -117,6 +117,26 @@ internal data class DeliveryStateRow(
     @ColumnInfo(name = "sent_updated_at") val sentUpdatedAt: Long?,
 )
 
+/**
+ * A session's heart rate, keyed by the session's id (workout or cardio; their ids are UUIDs and
+ * never collide). [status] is AUTO or MANUAL for an attached summary (the remaining columns are
+ * then set), or DECLINED when the user said the session has none. See [SessionHeartRate].
+ */
+@Entity(tableName = "session_heart_rate")
+internal data class SessionHeartRateEntity(
+    @PrimaryKey @ColumnInfo(name = "session_id") val sessionId: String,
+    val status: String,
+    val source: String?,
+    @ColumnInfo(name = "source_id") val sourceId: String?,
+    @ColumnInfo(name = "start_unix") val startUnix: Long?,
+    @ColumnInfo(name = "end_unix") val endUnix: Long?,
+    @ColumnInfo(name = "avg_bpm") val avgBpm: Int?,
+    @ColumnInfo(name = "max_bpm") val maxBpm: Int?,
+    /** Seconds per zone, "Z0=0,Z1=180,..." (see encodeZoneSeconds). */
+    @ColumnInfo(name = "zone_seconds") val zoneSeconds: String?,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
 internal data class WorkoutSessionWithExercises(
     @Embedded val session: WorkoutSessionEntity,
     @Relation(

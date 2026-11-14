@@ -1,6 +1,8 @@
 package com.thelightphone.training.backup
 
 import com.thelightphone.training.model.CardioSession
+import com.thelightphone.training.model.HeartRateSummary
+import com.thelightphone.training.model.SessionHeartRate
 import com.thelightphone.training.model.LoggedWeightExercise
 import com.thelightphone.training.model.MuscleGroup
 import com.thelightphone.training.model.WeightSet
@@ -100,6 +102,32 @@ class SessionExportStoreTest {
         assertEquals("1:05:02", body.string("duration"))
         assertEquals("3902", body["durationSeconds"]?.jsonPrimitive?.content)
         assertEquals("6:12", body.string("pace"))
+    }
+
+    @Test
+    fun `an attached heart rate is exported with its source and stats`() {
+        val summary = HeartRateSummary("whoop-poc", "2026-11-13-0733", 1_794_573_180, 1_794_573_780, 140, 156,
+            mapOf("Z2" to 360, "Z1" to 180))
+        store.writeCardio(cardio(id = SESSION_ID), exerciseName = "Running", heartRate = SessionHeartRate.Attached(summary, auto = true))
+
+        val hr = Json.parseToJsonElement(store.allFiles().single().readText()).jsonObject["heartRate"]!!.jsonObject
+        assertEquals("whoop-poc", hr.string("source"))
+        assertEquals("2026-11-13-0733", hr.string("sourceId"))
+        assertEquals("2026-11-13T12:33:00Z", hr.string("start"))
+        assertEquals("140", hr["avgBpm"]?.jsonPrimitive?.content)
+        assertEquals("156", hr["maxBpm"]?.jsonPrimitive?.content)
+        assertEquals("auto", hr.string("matched"))
+        assertEquals(listOf("Z1", "Z2"), hr["zoneSeconds"]!!.jsonObject.keys.toList())
+    }
+
+    @Test
+    fun `a declined heart rate is exported as none, and no heart rate as nothing`() {
+        store.writeWorkout(workout(id = SESSION_ID), heartRate = SessionHeartRate.Declined)
+        val declined = Json.parseToJsonElement(store.allFiles().single().readText()).jsonObject["heartRate"]!!.jsonObject
+        assertEquals("true", declined["none"]?.jsonPrimitive?.content)
+
+        store.writeWorkout(workout(id = SESSION_ID))
+        assertFalse("heartRate" in Json.parseToJsonElement(store.allFiles().single().readText()).jsonObject)
     }
 
     /** `loggedAt`/`updatedAt` are omitted rather than exported as "1970-01-01T00:00:00Z". */

@@ -6,7 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-private const val NOW = 1_763_100_000L
+private const val NOW = 1_794_636_000L
 private val CONFIG = HeartRateConfig("127.0.0.1:8787", "token")
 
 private class FakeStore(

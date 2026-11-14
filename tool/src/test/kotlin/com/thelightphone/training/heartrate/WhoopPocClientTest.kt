@@ -13,8 +13,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 private const val WORKOUTS = """{"schema":"whoop-poc/workouts@1","demo":false,
- "window":{"since_unix":1762900000,"until_unix":1763100000},"newest_unix":1763090000,"covered":false,
- "workouts":[{"id":"2026-11-13-0733","start_unix":1763037180,"end_unix":1763037780,"duration_min":10,
+ "window":{"since_unix":1794436000,"until_unix":1794636000},"newest_unix":1794626000,"covered":false,
+ "workouts":[{"id":"2026-11-13-0733","start_unix":1794573180,"end_unix":1794573780,"duration_min":10,
    "detected_min":10,"confirmed":false,"avg_hr":140,"max_hr":156,"peak_hr_5s":168,"zone_min":{"Z1":3},
    "recovery":null,"zone_sec":{"Z0":0,"Z1":180,"Z2":360,"Z3":60,"Z4":0,"Z5":0},"later_field":1},
   {"id":"broken","start_unix":1,"end_unix":2,"avg_hr":null,"max_hr":null}],
@@ -58,9 +58,9 @@ class WhoopPocClientTest {
     @Test
     fun `parses workouts and drops rows without heart rate`() {
         val ok = assertIs<FetchResult.Ok>(parseWorkouts(WORKOUTS))
-        assertEquals(1763090000L, ok.newestUnix)
+        assertEquals(1794626000L, ok.newestUnix)
         val p = ok.periods.single()
-        assertEquals(HrPeriod("2026-11-13-0733", 1763037180, 1763037780, 140, 156,
+        assertEquals(HrPeriod("2026-11-13-0733", 1794573180, 1794573780, 140, 156,
             mapOf("Z0" to 0, "Z1" to 180, "Z2" to 360, "Z3" to 60, "Z4" to 0, "Z5" to 0)), p)
     }
 

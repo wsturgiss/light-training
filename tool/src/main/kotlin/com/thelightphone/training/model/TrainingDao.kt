@@ -3,6 +3,7 @@ package com.thelightphone.training.model
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
@@ -157,6 +158,9 @@ internal interface WorkoutSessionDao {
     @Query("UPDATE workout_sessions SET last_sent_at = :sentAt, sent_updated_at = :sentUpdatedAt WHERE id = :id")
     suspend fun markSent(id: String, sentAt: Long, sentUpdatedAt: Long)
 
+    @Query("UPDATE workout_sessions SET updated_at = :updatedAt WHERE id = :sessionId")
+    suspend fun setUpdatedAt(sessionId: String, updatedAt: Long): Int
+
     /** Inserts a full session graph (session row, its logged exercises, and their sets)
      * in a single transaction. */
     @Transaction
@@ -196,4 +200,19 @@ internal interface WorkoutSessionDao {
             }
         }
     }
+}
+
+@Dao
+internal interface SessionHeartRateDao {
+    @Query("SELECT * FROM session_heart_rate WHERE session_id = :sessionId")
+    suspend fun get(sessionId: String): SessionHeartRateEntity?
+
+    @Query("SELECT * FROM session_heart_rate")
+    suspend fun getAll(): List<SessionHeartRateEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: SessionHeartRateEntity)
+
+    @Query("DELETE FROM session_heart_rate WHERE session_id = :sessionId")
+    suspend fun delete(sessionId: String)
 }
