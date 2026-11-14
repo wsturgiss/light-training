@@ -1,5 +1,35 @@
 # light-training
 
+## Heart rate auto-match from whoop-poc (STU-43 option 1, branch `feat/hr-automatch`)
+Plan:
+- **Source:** whoop-poc's API in LAN mode (`GET /v1/workouts`, bearer token; whoop-poc `API.md`).
+  Its detected workouts (high-HR periods) have an id like `2026-11-13-0733`, start/end, avg, max
+  and seconds per zone.
+- **Session windows** (`SessionWindow`): strength = `[createdAt, min(updatedAt, createdAt + 3 h)]`;
+  cardio = `[createdAt - durationSeconds, createdAt]` (saved when the timer stops). Rows with
+  `createdAt = 0` (logged before that column existed) have no window and are never auto-matched.
+- **Matching** (`HeartRateMatcher`, pure): a period fits when it overlaps the window widened by
+  5 min each side, and no other session already holds it. Exactly one fit: attach it. More than
+  one: ambiguous. None: no match. Until whoop.db is drained past the window's end (`newest_unix`),
+  wait (a later sync may extend or add the period).
+- **Auto-match** (`HeartRateAutoMatch`): on home-screen show, if a URL and token are set, at most
+  every 5 min: fetch the periods from the oldest unmatched session of the last 30 days to now,
+  attach every single fit. Any network failure (off home Wi-Fi) is silent; it tries again later.
+- **Manual fallback** (`HeartRateScreen`): from the session's "Heart rate" row. Shows the match
+  state and the recent periods (overlapping ones first) to pick from, plus "No heart rate for
+  this session" (stops auto-match for it). An attached period can be changed or removed.
+- **Storage:** table `session_heart_rate` (Room 12, auto-migration), one row per session id,
+  source-agnostic: `source` (`whoop-poc`), `source_id`, start/end, avg, max, seconds per zone,
+  matched AUTO/MANUAL, or DECLINED. A future Bluetooth source writes the same fields. Attaching
+  bumps the session's `updatedAt` and its backup export includes the heart rate.
+- **Settings → Heart Rate:** API URL, token (never shown back), test connection.
+- [x] Plan
+- [x] Matcher, windows, API parsing, auto-match orchestration + JVM tests
+- [x] Room table + repository + export
+- [x] UI: heart-rate row on both session screens, HeartRateScreen, settings
+- [x] Builds; `:tool:testDebugUnitTest` passes
+- [ ] On-device: nothing here has run on a phone or emulator yet (see the branch report).
+
 ## First-launch crash: `ensureSeeded()` raced itself (branch `fix/seed-race`, 2026-10-11)
 - **Bug:** on a fresh install (or after Clear data) the tool crashed on first launch with
   `SQLiteConstraintException: UNIQUE constraint failed: muscle_groups.id`. `ensureSeeded()` is
