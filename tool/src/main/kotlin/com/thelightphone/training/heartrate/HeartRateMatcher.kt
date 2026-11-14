@@ -2,7 +2,6 @@ package com.thelightphone.training.heartrate
 
 import com.thelightphone.training.model.CardioSession
 import com.thelightphone.training.model.HeartRateSummary
-import com.thelightphone.training.model.WorkoutSession
 
 /** The whoop-poc source name stored in [HeartRateSummary.source]. */
 const val WHOOP_POC_SOURCE = "whoop-poc"
@@ -10,10 +9,8 @@ const val WHOOP_POC_SOURCE = "whoop-poc"
 /** A period overlaps a session if it overlaps the session's window widened by this, each side. */
 const val MATCH_SLACK_SECONDS = 5 * 60L
 
-/** A strength session's window ends at its last edit, but never more than this after it starts. */
-const val STRENGTH_MAX_SECONDS = 3 * 60 * 60L
-
-/** When a session ran, in unix seconds, as far as the app knows. */
+/** When a session ran, in unix seconds, as far as the app knows. Heart rate is matched to cardio
+ * sessions only ([cardioWindow]). */
 data class SessionWindow(val sessionId: String, val startUnix: Long, val endUnix: Long)
 
 /** A period of elevated heart rate reported by a source (whoop-poc: a detected workout). */
@@ -27,17 +24,6 @@ data class HrPeriod(
 ) {
     fun toSummary(source: String = WHOOP_POC_SOURCE): HeartRateSummary =
         HeartRateSummary(source, id, startUnix, endUnix, avgBpm, maxBpm, zoneSeconds)
-}
-
-/**
- * A strength session runs from creation to its last edit, capped at [STRENGTH_MAX_SECONDS] so a
- * later edit doesn't stretch it over the following days. Null for sessions with no creation time.
- */
-fun strengthWindow(session: WorkoutSession): SessionWindow? {
-    if (session.createdAt <= 0) return null
-    val start = session.createdAt / 1000
-    val end = (session.updatedAt / 1000).coerceIn(start, start + STRENGTH_MAX_SECONDS)
-    return SessionWindow(session.id, start, end)
 }
 
 /** A cardio session is saved when its timer stops: it ran for [CardioSession.durationSeconds]

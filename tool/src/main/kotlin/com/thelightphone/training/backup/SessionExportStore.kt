@@ -51,7 +51,7 @@ internal class SessionExportStore(
 ) {
 
     /** Writes [session]'s export, replacing any previous file for the same session. */
-    fun writeWorkout(session: WorkoutSession, heartRate: SessionHeartRate? = null) {
+    fun writeWorkout(session: WorkoutSession) {
         val payload = WorkoutJson(
             id = session.id,
             name = session.name,
@@ -67,7 +67,6 @@ internal class SessionExportStore(
                     sets = exercise.loggedSets().map { SetJson(reps = it.reps, weightKg = it.weightKg) },
                 )
             },
-            heartRate = heartRate?.toJson(),
         )
         write(
             id = session.id,
@@ -284,7 +283,6 @@ private data class WorkoutJson(
     val updatedAt: String?,
     val totalSets: Int,
     val exercises: List<ExerciseJson>,
-    val heartRate: HeartRateJson? = null,
 )
 
 @Serializable

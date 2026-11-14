@@ -122,10 +122,16 @@ class SessionExportStoreTest {
 
     @Test
     fun `a declined heart rate is exported as none, and no heart rate as nothing`() {
-        store.writeWorkout(workout(id = SESSION_ID), heartRate = SessionHeartRate.Declined)
+        store.writeCardio(cardio(id = SESSION_ID), exerciseName = "Running", heartRate = SessionHeartRate.Declined)
         val declined = Json.parseToJsonElement(store.allFiles().single().readText()).jsonObject["heartRate"]!!.jsonObject
         assertEquals("true", declined["none"]?.jsonPrimitive?.content)
 
+        store.writeCardio(cardio(id = SESSION_ID), exerciseName = "Running")
+        assertFalse("heartRate" in Json.parseToJsonElement(store.allFiles().single().readText()).jsonObject)
+    }
+
+    @Test
+    fun `workout exports carry no heart rate`() {
         store.writeWorkout(workout(id = SESSION_ID))
         assertFalse("heartRate" in Json.parseToJsonElement(store.allFiles().single().readText()).jsonObject)
     }

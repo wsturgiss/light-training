@@ -5,8 +5,8 @@ import com.thelightphone.training.model.HeartRateSummary
 /** What auto-match reads and writes; [com.thelightphone.training.model.TrainingRepository]
  * implements it in the app, a fake in tests. */
 interface HeartRateStore {
-    /** Windows of sessions with no heart-rate row (neither attached nor declined). Sessions
-     * without a known window are left out. */
+    /** Windows of cardio sessions with no heart-rate row (neither attached nor declined).
+     * Sessions without a known window are left out. */
     suspend fun unmatchedWindows(): List<SessionWindow>
 
     /** [HeartRateSummary.sourceId]s already attached to some session, for [source]. */
@@ -15,7 +15,7 @@ interface HeartRateStore {
     suspend fun attachHeartRate(sessionId: String, summary: HeartRateSummary, auto: Boolean)
 }
 
-/** Only sessions that started this recently are auto-matched. */
+/** Only cardio sessions that started this recently are auto-matched. */
 const val AUTO_MATCH_LOOKBACK_SECONDS = 30 * 86400L
 
 /** Fetch from this long before the oldest session, so a period that began before it is listed. */

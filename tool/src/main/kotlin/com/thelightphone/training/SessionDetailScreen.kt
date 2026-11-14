@@ -25,7 +25,6 @@ import androidx.lifecycle.viewModelScope
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
-import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.LightFullscreenModal
@@ -44,13 +43,11 @@ import com.thelightphone.training.model.Exercise
 import com.thelightphone.training.model.LoggedWeightExercise
 import com.thelightphone.training.model.MuscleGroup
 import com.thelightphone.training.model.TrainingPreferences
-import com.thelightphone.training.model.SessionHeartRate
 import com.thelightphone.training.model.TrainingRepository
 import com.thelightphone.training.model.SetStatus
 import com.thelightphone.training.model.WeightSet
 import com.thelightphone.training.model.WeightUnit
 import com.thelightphone.training.model.WorkoutSession
-import com.thelightphone.training.model.heartRateConfigFrom
 import com.thelightphone.training.model.trainingRepository
 import com.thelightphone.training.model.weightUnitFromStorage
 import com.thelightphone.training.webhook.CoachWebhook
@@ -108,8 +105,6 @@ data class SessionDetailUiState(
     val addSetSession: Long = 0L,
     // Set when an exercise was just added, so the overview scrolls it into view; consumed once handled.
     val scrollToLatestExercise: Boolean = false,
-    val heartRate: SessionHeartRate? = null,
-    val heartRateConfigured: Boolean = false,
 ) {
     val hasLoggedData: Boolean
         get() = session?.exercises?.any { it.sets.isNotEmpty() } ?: false
@@ -159,21 +154,6 @@ class SessionDetailViewModel(
             val session = repository.getSession(sessionId)
             completed = session?.isCompleted == true
             _uiState.update { it.copy(weightUnit = unit, session = session, loading = false) }
-        }
-        reloadHeartRate()
-    }
-
-    /** Back from HeartRateScreen (or anywhere): the heart rate may have changed. */
-    override fun onScreenShow(screen: SimpleLightScreen<Unit>) {
-        super.onScreenShow(screen)
-        reloadHeartRate()
-    }
-
-    private fun reloadHeartRate() {
-        viewModelScope.launch(Dispatchers.IO) {
-            val heartRate = repository.heartRate(sessionId)
-            val configured = heartRateConfigFrom(dataStore.data.first()) != null
-            _uiState.update { it.copy(heartRate = heartRate, heartRateConfigured = configured) }
         }
     }
 
@@ -486,7 +466,6 @@ class SessionDetailScreen(
                             }
                         },
                         onScrolledToLatestExercise = viewModel::consumeScrollToLatestExercise,
-                        onOpenHeartRate = { navigateTo(screenFactory = { HeartRateScreen(it, sessionId) }) },
                     )
 
                     SessionDetailMode.PickExercise -> SessionPickExerciseContent(
@@ -563,7 +542,6 @@ private fun SessionOverviewContent(
     onManageExercises: () -> Unit,
     onComplete: () -> Unit,
     onScrolledToLatestExercise: () -> Unit,
-    onOpenHeartRate: () -> Unit,
 ) {
     val session = state.session
     val scrollState = rememberScrollState()
@@ -618,7 +596,6 @@ private fun SessionOverviewContent(
                             modifier = Modifier.padding(bottom = 16.dp),
                         )
                     }
-                    HeartRateRow(state.heartRate, state.heartRateConfigured, onOpenHeartRate)
 
                     if (session.exercises.isEmpty()) {
                         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 32.dp)) {

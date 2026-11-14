@@ -119,7 +119,7 @@ class HomeScreenViewModel(
         return repository.copySession(sourceId)?.id ?: createAndInsertNewSession()
     }
 
-    /** Attaches heart rate to recent sessions when the source is reachable; silent otherwise
+    /** Attaches heart rate to recent cardio sessions when the source is reachable; silent otherwise
      * (off home Wi-Fi it simply tries again on a later show). Throttled by [LastRun.process]. */
     private fun autoMatchHeartRate() {
         viewModelScope.launch(Dispatchers.IO) {

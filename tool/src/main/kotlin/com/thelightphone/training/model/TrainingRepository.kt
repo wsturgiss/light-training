@@ -6,7 +6,6 @@ import com.thelightphone.training.webhook.SessionKind
 import com.thelightphone.training.heartrate.HeartRateStore
 import com.thelightphone.training.heartrate.SessionWindow
 import com.thelightphone.training.heartrate.cardioWindow
-import com.thelightphone.training.heartrate.strengthWindow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -85,7 +84,7 @@ class TrainingRepository private constructor(
         val workouts = listSessions()
         workouts.forEach { session ->
             if (!exportStore.isUpToDate(session.id, session.updatedAt)) {
-                exportStore.writeWorkout(session, heartRates[session.id])
+                exportStore.writeWorkout(session)
             }
         }
 
@@ -123,7 +122,7 @@ class TrainingRepository private constructor(
 
     /** Re-reads the persisted session so the export reflects what is actually in the database. */
     private suspend fun exportWorkout(id: String) {
-        getSession(id)?.let { exportStore.writeWorkout(it, heartRate(id)) }
+        getSession(id)?.let { exportStore.writeWorkout(it) }
     }
 
     private suspend fun exportCardio(id: String) {
@@ -372,7 +371,6 @@ class TrainingRepository private constructor(
         sessionDao.deleteSetsForSession(id)
         sessionDao.deleteExercisesForSession(id)
         sessionDao.deleteSessionById(id)
-        heartRateDao.delete(id)
         exportStore.remove(id)
     }
 
@@ -382,40 +380,28 @@ class TrainingRepository private constructor(
     suspend fun heartRate(sessionId: String): SessionHeartRate? = heartRateDao.get(sessionId)?.toModel()
 
     /**
-     * Attaches heart rate to a session or records that it has none. Stamps the session's
-     * `updatedAt` and re-exports it, so the backup carries the heart rate. A no-op for an id
-     * that is neither a workout nor a cardio session.
+     * Attaches heart rate to a cardio session or records that it has none. Stamps the session's
+     * `updatedAt` and re-exports it, so the backup carries the heart rate. Heart rate is for
+     * cardio sessions only: a no-op for any other id.
      */
     suspend fun setHeartRate(sessionId: String, value: SessionHeartRate) {
+        val cardio = cardioSessionDao.getById(sessionId) ?: return
         val timestamp = now()
-        val workout = sessionDao.setUpdatedAt(sessionId, timestamp) > 0
-        if (!workout) {
-            val cardio = cardioSessionDao.getById(sessionId) ?: return
-            cardioSessionDao.update(cardio.copy(updatedAt = timestamp))
-        }
+        cardioSessionDao.update(cardio.copy(updatedAt = timestamp))
         heartRateDao.upsert(value.toEntity(sessionId, timestamp))
-        if (workout) exportWorkout(sessionId) else exportCardio(sessionId)
+        exportCardio(sessionId)
     }
 
-    /** The session's window for matching (see strengthWindow / cardioWindow), or null. */
+    /** The cardio session's window for matching (see cardioWindow), or null. */
     suspend fun sessionWindow(sessionId: String): SessionWindow? =
-        getSession(sessionId)?.let { strengthWindow(it) }
-            ?: cardioSessionDao.getById(sessionId)?.toModel()?.let { cardioWindow(it) }
+        cardioSessionDao.getById(sessionId)?.toModel()?.let { cardioWindow(it) }
 
+    /** Cardio sessions only. */
     override suspend fun unmatchedWindows(): List<SessionWindow> {
         val decided = heartRateDao.getAll().map { it.sessionId }.toSet()
-        val strength = sessionDao.listSessionsWithExercises()
-            .filter { it.session.id !in decided }
-            .mapNotNull { row ->
-                strengthWindow(
-                    WorkoutSession(row.session.id, row.session.name, java.time.LocalDate.parse(row.session.date),
-                        emptyList(), createdAt = row.session.createdAt, updatedAt = row.session.updatedAt),
-                )
-            }
-        val cardio = cardioSessionDao.getAll()
+        return cardioSessionDao.getAll()
             .filter { it.id !in decided }
             .mapNotNull { cardioWindow(it.toModel()) }
-        return strength + cardio
     }
 
     override suspend fun claimedSourceIds(source: String): Set<String> =

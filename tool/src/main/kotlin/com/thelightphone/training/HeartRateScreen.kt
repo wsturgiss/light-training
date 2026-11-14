@@ -164,7 +164,7 @@ class HeartRateViewModel(
     }
 }
 
-/** A session's heart rate: what is attached, or the periods to pick from. */
+/** A cardio session's heart rate: what is attached, or the periods to pick from. */
 class HeartRateScreen(
     sealedActivity: SealedLightActivity,
     private val sessionId: String,
@@ -319,7 +319,7 @@ private fun StatusText(text: String?) {
 }
 
 /**
- * The "Heart rate" row on a session's overview. Hidden when no source is configured and the
+ * The "Heart rate" row on a cardio session's overview. Hidden when no source is configured and the
  * session has no heart rate, so people who don't use one never see it.
  */
 @Composable

@@ -204,7 +204,7 @@ private fun HeartRateSettingsMenu(
         )
         Column(modifier = Modifier.weight(1f).padding(horizontal = 32.dp, vertical = 8.dp)) {
             LightText(
-                text = "Sessions get heart rate from Whoop through whoop-poc on your laptop, " +
+                text = "Cardio sessions get heart rate from Whoop through whoop-poc on your laptop, " +
                     "when the phone is on home Wi-Fi.",
                 variant = LightTextVariant.Detail,
                 lighten = true,

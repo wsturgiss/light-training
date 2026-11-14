@@ -880,7 +880,7 @@ private fun MenuContent(
                 value = if (state.coachWebhookActive) "ON" else "OFF",
                 onClick = onCoachWebhook,
             )
-            SettingsMenuRow(title = "Heart Rate", subtitle = "Whoop via whoop-poc", onClick = onHeartRate)
+            SettingsMenuRow(title = "Heart Rate", subtitle = "Cardio sessions, Whoop via whoop-poc", onClick = onHeartRate)
         }
     }
 }

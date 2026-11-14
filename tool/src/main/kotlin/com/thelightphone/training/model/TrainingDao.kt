@@ -158,9 +158,6 @@ internal interface WorkoutSessionDao {
     @Query("UPDATE workout_sessions SET last_sent_at = :sentAt, sent_updated_at = :sentUpdatedAt WHERE id = :id")
     suspend fun markSent(id: String, sentAt: Long, sentUpdatedAt: Long)
 
-    @Query("UPDATE workout_sessions SET updated_at = :updatedAt WHERE id = :sessionId")
-    suspend fun setUpdatedAt(sessionId: String, updatedAt: Long): Int
-
     /** Inserts a full session graph (session row, its logged exercises, and their sets)
      * in a single transaction. */
     @Transaction

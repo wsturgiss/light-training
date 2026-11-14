@@ -118,8 +118,8 @@ internal data class DeliveryStateRow(
 )
 
 /**
- * A session's heart rate, keyed by the session's id (workout or cardio; their ids are UUIDs and
- * never collide). [status] is AUTO or MANUAL for an attached summary (the remaining columns are
+ * A session's heart rate, keyed by the session's id. Only cardio sessions get one today; the
+ * key is any session id (workout and cardio ids are UUIDs and never collide). [status] is AUTO or MANUAL for an attached summary (the remaining columns are
  * then set), or DECLINED when the user said the session has none. See [SessionHeartRate].
  */
 @Entity(tableName = "session_heart_rate")

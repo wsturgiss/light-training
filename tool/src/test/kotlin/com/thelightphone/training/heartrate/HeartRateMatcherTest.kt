@@ -1,7 +1,6 @@
 package com.thelightphone.training.heartrate
 
 import com.thelightphone.training.model.CardioSession
-import com.thelightphone.training.model.WorkoutSession
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -69,15 +68,6 @@ class HeartRateMatcherTest {
         val taken = period("taken", T0 + 300, 10)
         assertEquals(listOf(fit, near, far), pickerOrder(session, listOf(far, near, taken, fit), setOf("taken")))
         assertEquals(listOf(far, near, fit), pickerOrder(null, listOf(fit, far, near), emptySet()))
-    }
-
-    @Test
-    fun `strength window runs from creation to the last edit, capped at three hours`() {
-        val s = WorkoutSession("w", "W", LocalDate.of(2026, 11, 13), emptyList(), createdAt = T0 * 1000, updatedAt = (T0 + 2400) * 1000)
-        assertEquals(SessionWindow("w", T0, T0 + 2400), strengthWindow(s))
-        val editedNextDay = s.copy(updatedAt = (T0 + 86400) * 1000)
-        assertEquals(SessionWindow("w", T0, T0 + STRENGTH_MAX_SECONDS), strengthWindow(editedNextDay))
-        assertNull(strengthWindow(s.copy(createdAt = 0)))
     }
 
     @Test

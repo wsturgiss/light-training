@@ -30,7 +30,7 @@ private class FakeSource(val result: FetchResult) : PeriodSource {
 }
 
 class HeartRateAutoMatchTest {
-    private val morning = SessionWindow("lift", NOW - 86400, NOW - 86400 + 2400)
+    private val morning = SessionWindow("row", NOW - 86400, NOW - 86400 + 2400)
     private val evening = SessionWindow("run", NOW - 7200, NOW - 5400)
 
     private fun auto(store: HeartRateStore, source: FakeSource) =
@@ -46,7 +46,7 @@ class HeartRateAutoMatchTest {
         val (summary, isAuto) = store.attached.getValue("run")
         assertEquals(HeartRateSummary("whoop-poc", "2026-11-13-1900", p2.startUnix, p2.endUnix, 150, 171, p2.zoneSeconds), summary)
         assertTrue(isAuto)
-        assertEquals("2026-11-12-0733", store.attached.getValue("lift").first.sourceId)
+        assertEquals("2026-11-12-0733", store.attached.getValue("row").first.sourceId)
         assertEquals(listOf(morning.startUnix - FETCH_LEAD_SECONDS to NOW), source.asked)
     }
 
