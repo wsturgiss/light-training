@@ -1,8 +1,8 @@
 [tool]
 id = "com.thelightphone.training"
 label = "Training"
-versionCode = 6
-versionName = "0.2.3"
+versionCode = 7
+versionName = "0.2.4"
 permissions = ["android.permission.INTERNET", "android.permission.CAMERA"]
 capabilities = ["tool-manager-provider", "cleartext-http"]   # cleartext-http: whoop-poc serves plain HTTP on the home LAN (heart rate)
 orientation = "portrait"
