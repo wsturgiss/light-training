@@ -25,6 +25,9 @@ import kotlin.test.assertTrue
  * field names, types, timestamp format, and explicit nulls.
  */
 class CoachWebhookPayloadTest {
+    private companion object {
+        val UNAVAILABLE = WebhookHeartRateJson.from(null, null, null, sourceConfigured = false)
+    }
 
     private val workout = WorkoutSession(
         id = "6f1c0e1a-2b3c-4d5e-8f90-1a2b3c4d5e6f",
@@ -63,7 +66,10 @@ class CoachWebhookPayloadTest {
         assertEquals(workout.id, json["sessionId"]!!.jsonPrimitive.content)
         assertEquals("2026-10-24T14:24:05.100Z", json["lastEditedAt"]!!.jsonPrimitive.content)
         assertEquals("2026-10-24T14:24:05.100Z", json["completedAt"]!!.jsonPrimitive.content)
-        assertEquals(setOf("schemaVersion", "sessionId", "lastEditedAt", "completedAt", "session"), json.keys)
+        assertEquals(
+            setOf("schemaVersion", "sessionId", "lastEditedAt", "completedAt", "session", "deliveryType", "previouslySentAt", "heartRate"),
+            json.keys,
+        )
     }
 
     @Test
@@ -112,7 +118,7 @@ class CoachWebhookPayloadTest {
             updatedAt = 1_761_230_000_000L,
             completedAt = 1_761_230_000_000L,
         )
-        val json = encode(CoachWebhookPayload.forCardio(cardio, exerciseName = "Running"))
+        val json = encode(CoachWebhookPayload.forCardio(cardio, exerciseName = "Running", heartRate = UNAVAILABLE))
         assertEquals("c-1", json["sessionId"]!!.jsonPrimitive.content)
         val session = json["session"]!!.jsonObject
         assertEquals("cardio", session["kind"]!!.jsonPrimitive.content)
@@ -125,7 +131,7 @@ class CoachWebhookPayloadTest {
     @Test
     fun `cardio logged before completion tracking has a null completedAt`() {
         val legacy = CardioSession(id = "c-0", exerciseId = "rowing", date = LocalDate.of(2026, 1, 1), durationSeconds = 600)
-        assertEquals(JsonNull, encode(CoachWebhookPayload.forCardio(legacy, "Rowing"))["completedAt"])
+        assertEquals(JsonNull, encode(CoachWebhookPayload.forCardio(legacy, "Rowing", UNAVAILABLE))["completedAt"])
     }
 
     @Test

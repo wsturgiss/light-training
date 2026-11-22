@@ -11,10 +11,14 @@ data class HeartRateSummary(
     val sourceId: String?,
     val startUnix: Long,
     val endUnix: Long,
+    /** Mean over the worn minutes in [startUnix, endUnix] (whoop-poc: of its 1-minute means). */
     val avgBpm: Int,
+    /** The highest 1-minute mean. */
     val maxBpm: Int,
     /** Seconds per zone, keyed "Z0" (below Z1) to "Z5"; zones with no time may be absent. */
     val zoneSeconds: Map<String, Int>,
+    /** The highest 5-second average of the per-second readings, or null if the source has none. */
+    val peak5sBpm: Int? = null,
 ) {
     val durationSeconds: Long get() = (endUnix - startUnix).coerceAtLeast(0)
 }
@@ -26,6 +30,12 @@ sealed interface SessionHeartRate {
 
     /** The user said this session has no heart rate; auto-match leaves it alone. */
     data object Declined : SessionHeartRate
+
+    /**
+     * [source] holds data past the session's end but recorded nothing worn during it (strap off,
+     * or before the strap was in use). Final, like [Declined], but decided by auto-match.
+     */
+    data class NoData(val source: String, val startUnix: Long, val endUnix: Long) : SessionHeartRate
 }
 
 /** Zone keys in display order, highest first, with whoop-poc's names for them. */

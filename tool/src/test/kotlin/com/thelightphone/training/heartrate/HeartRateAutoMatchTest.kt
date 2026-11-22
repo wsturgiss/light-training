@@ -1,105 +1,145 @@
 package com.thelightphone.training.heartrate
 
 import com.thelightphone.training.model.HeartRateSummary
+import com.thelightphone.training.model.SessionHeartRate
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-private const val NOW = 1_794_636_000L
-private val CONFIG = HeartRateConfig("127.0.0.1:8787", "token")
+private const val NOW = 1_795_400_000L
 
-private class FakeStore(
-    var windows: List<SessionWindow>,
-    val claimed: Set<String> = emptySet(),
-) : HeartRateStore {
-    val attached = mutableMapOf<String, Pair<HeartRateSummary, Boolean>>()
-    override suspend fun unmatchedWindows() = windows.filter { it.sessionId !in attached }
-    override suspend fun claimedSourceIds(source: String) = claimed + attached.values.mapNotNull { it.first.sourceId }
-    override suspend fun attachHeartRate(sessionId: String, summary: HeartRateSummary, auto: Boolean) {
-        attached[sessionId] = summary to auto
+private class FakeStore(windows: List<SessionWindow>) : HeartRateStore {
+    val recorded = linkedMapOf<String, SessionHeartRate>()
+    private val all = windows
+
+    override suspend fun unmatchedWindows() = all.filter { it.sessionId !in recorded }
+
+    override suspend fun recordHeartRate(sessionId: String, value: SessionHeartRate) {
+        recorded[sessionId] = value
     }
 }
 
-private class FakeSource(val result: FetchResult) : PeriodSource {
-    val asked = mutableListOf<Pair<Long, Long>>()
-    override suspend fun fetch(sinceUnix: Long, untilUnix: Long): FetchResult {
-        asked += sinceUnix to untilUnix
-        return result
+/** Answers per session id; records which windows were asked for. */
+private class FakeWindowSource(val answers: Map<String, WindowResult>) : WindowHeartRateSource {
+    val asked = mutableListOf<String>()
+
+    override suspend fun heartRate(window: SessionWindow): WindowResult {
+        asked += window.sessionId
+        return answers[window.sessionId] ?: WindowResult.Ok(null, covered = false)
     }
 }
+
+private fun summary(window: SessionWindow, avg: Int = 132) = HeartRateSummary(
+    WHOOP_POC_SOURCE, null, window.startUnix, window.endUnix, avg, 151, mapOf("Z2" to 1200, "Z3" to 600), peak5sBpm = 158,
+)
 
 class HeartRateAutoMatchTest {
-    private val morning = SessionWindow("row", NOW - 86400, NOW - 86400 + 2400)
-    private val evening = SessionWindow("run", NOW - 7200, NOW - 5400)
+    private val config = HeartRateConfig("192.168.1.20", "t")
+    private val today = SessionWindow("today", NOW - 3600, NOW - 1800)
+    private val lastWeek = SessionWindow("last-week", NOW - 7 * 86400, NOW - 7 * 86400 + 1800)
+    private val beforeStrap = SessionWindow("before-strap", NOW - 90 * 86400, NOW - 90 * 86400 + 1200)
 
-    private fun auto(store: HeartRateStore, source: FakeSource) =
+    private fun auto(store: HeartRateStore, source: WindowHeartRateSource) =
         HeartRateAutoMatch(store, sourceFor = { source }, nowMs = { NOW * 1000 })
 
     @Test
-    fun `attaches the single fit for each session and back-fills older ones`() = runBlocking {
-        val store = FakeStore(listOf(morning, evening))
-        val p1 = period("2026-11-12-0733", morning.startUnix + 120, 30)
-        val p2 = period("2026-11-13-1900", evening.startUnix, 25, avg = 150, max = 171)
-        val source = FakeSource(FetchResult.Ok(listOf(p1, p2), newestUnix = NOW - 60))
-        assertEquals(AutoMatchOutcome.Done(attached = 2, waiting = 0), auto(store, source).run(CONFIG))
-        val (summary, isAuto) = store.attached.getValue("run")
-        assertEquals(HeartRateSummary("whoop-poc", "2026-11-13-1900", p2.startUnix, p2.endUnix, 150, 171, p2.zoneSeconds), summary)
-        assertTrue(isAuto)
-        assertEquals("2026-11-12-0733", store.attached.getValue("row").first.sourceId)
-        assertEquals(listOf(morning.startUnix - FETCH_LEAD_SECONDS to NOW), source.asked)
+    fun `a covered window with readings is attached automatically, with its peak`() = runBlocking {
+        val store = FakeStore(listOf(today))
+        val hr = summary(today)
+        val outcome = auto(store, FakeWindowSource(mapOf("today" to WindowResult.Ok(hr, covered = true)))).run(config)
+        assertEquals(AutoMatchOutcome.Done(attached = 1, noData = 0, waiting = 0), outcome)
+        assertEquals(SessionHeartRate.Attached(hr, auto = true), store.recorded["today"])
     }
 
     @Test
-    fun `ambiguous and unsynced sessions wait, and nothing is written`() = runBlocking {
-        val store = FakeStore(listOf(morning, evening))
-        val a = period("a", morning.startUnix, 10)
-        val b = period("b", morning.startUnix + 1200, 10)
-        val source = FakeSource(FetchResult.Ok(listOf(a, b), newestUnix = evening.endUnix - 60))
-        assertEquals(AutoMatchOutcome.Done(attached = 0, waiting = 2), auto(store, source).run(CONFIG))
-        assertTrue(store.attached.isEmpty())
+    fun `an uncovered window is left for a later run, even if it has partial readings`() = runBlocking {
+        val store = FakeStore(listOf(today))
+        val partial = WindowResult.Ok(summary(today, avg = 94), covered = false)
+        val outcome = auto(store, FakeWindowSource(mapOf("today" to partial))).run(config)
+        assertEquals(AutoMatchOutcome.Done(attached = 0, noData = 0, waiting = 1), outcome)
+        assertTrue(store.recorded.isEmpty())
+
+        // Whoop syncs; the next run attaches it.
+        val synced = FakeWindowSource(mapOf("today" to WindowResult.Ok(summary(today), covered = true)))
+        assertEquals(AutoMatchOutcome.Done(1, 0, 0), auto(store, synced).run(config))
+        assertIs<SessionHeartRate.Attached>(store.recorded["today"])
+        Unit
     }
 
     @Test
-    fun `a failed fetch changes nothing`() = runBlocking {
-        val store = FakeStore(listOf(evening))
-        for (failure in listOf(FetchResult.Unreachable, FetchResult.Unauthorized, FetchResult.Failed("500"))) {
-            assertEquals(AutoMatchOutcome.FetchFailed(failure), auto(store, FakeSource(failure)).run(CONFIG))
+    fun `a covered window with nothing worn is recorded as no data, which is final`() = runBlocking {
+        val store = FakeStore(listOf(beforeStrap))
+        val source = FakeWindowSource(mapOf("before-strap" to WindowResult.Ok(null, covered = true)))
+        assertEquals(AutoMatchOutcome.Done(0, noData = 1, waiting = 0), auto(store, source).run(config))
+        assertEquals(SessionHeartRate.NoData(WHOOP_POC_SOURCE, beforeStrap.startUnix, beforeStrap.endUnix), store.recorded["before-strap"])
+        assertEquals(AutoMatchOutcome.NothingToMatch, auto(store, source).run(config))
+    }
+
+    @Test
+    fun `older sessions are back-filled, newest first`() = runBlocking {
+        val store = FakeStore(listOf(beforeStrap, lastWeek, today))
+        val source = FakeWindowSource(
+            mapOf(
+                "today" to WindowResult.Ok(null, covered = false),
+                "last-week" to WindowResult.Ok(summary(lastWeek), covered = true),
+                "before-strap" to WindowResult.Ok(null, covered = true),
+            ),
+        )
+        assertEquals(AutoMatchOutcome.Done(attached = 1, noData = 1, waiting = 1), auto(store, source).run(config))
+        assertEquals(listOf("today", "last-week", "before-strap"), source.asked)
+        assertEquals(setOf("last-week", "before-strap"), store.recorded.keys)
+    }
+
+    @Test
+    fun `each session is read over its own window`() = runBlocking {
+        val a = SessionWindow("a", NOW - 3000, NOW - 2000)
+        val b = SessionWindow("b", NOW - 2500, NOW - 1500) // overlaps a
+        val seen = mutableListOf<SessionWindow>()
+        val source = WindowHeartRateSource { w -> seen += w; WindowResult.Ok(summary(w), covered = true) }
+        auto(FakeStore(listOf(a, b)), source).run(config)
+        assertEquals(setOf(a, b), seen.toSet())
+    }
+
+    @Test
+    fun `no connection or a bad token stops the run, a per-window error does not`() = runBlocking {
+        for (stop in listOf(FetchResult.Unreachable, FetchResult.Unauthorized)) {
+            val store = FakeStore(listOf(lastWeek, today))
+            val source = FakeWindowSource(mapOf("today" to WindowResult.Failed(stop)))
+            val outcome = auto(store, source).run(config)
+            assertEquals(AutoMatchOutcome.Done(0, 0, waiting = 2, failure = stop), outcome)
+            assertEquals(listOf("today"), source.asked)
         }
-        assertTrue(store.attached.isEmpty())
+        val store = FakeStore(listOf(lastWeek, today))
+        val source = FakeWindowSource(
+            mapOf(
+                "today" to WindowResult.Failed(FetchResult.Failed("whoop-poc answered 400")),
+                "last-week" to WindowResult.Ok(summary(lastWeek), covered = true),
+            ),
+        )
+        val outcome = auto(store, source).run(config)
+        assertEquals(AutoMatchOutcome.Done(1, 0, 1, FetchResult.Failed("whoop-poc answered 400")), outcome)
     }
 
     @Test
-    fun `sessions older than the lookback and claimed periods are left alone`() = runBlocking {
-        val old = SessionWindow("old", NOW - 40 * 86400, NOW - 40 * 86400 + 1800)
-        val source = FakeSource(FetchResult.Ok(emptyList(), NOW))
-        assertEquals(AutoMatchOutcome.NothingToMatch, auto(FakeStore(listOf(old)), source).run(CONFIG))
-        assertTrue(source.asked.isEmpty())
-
-        val p = period("p", evening.startUnix, 20)
-        val store = FakeStore(listOf(evening), claimed = setOf("p"))
-        auto(store, FakeSource(FetchResult.Ok(listOf(p), NOW))).run(CONFIG)
-        assertTrue(store.attached.isEmpty())
+    fun `empty windows are never read, and at most a capped number per run`() = runBlocking {
+        val empty = SessionWindow("empty", NOW - 100, NOW - 100)
+        val many = (1..AUTO_MATCH_MAX_SESSIONS + 5).map { SessionWindow("s$it", NOW - it * 4000L, NOW - it * 4000L + 1800) }
+        val source = FakeWindowSource(emptyMap())
+        val outcome = auto(FakeStore(many + empty), source).run(config)
+        assertEquals(AUTO_MATCH_MAX_SESSIONS, source.asked.size)
+        assertTrue("empty" !in source.asked)
+        assertEquals(AutoMatchOutcome.Done(0, 0, waiting = many.size), outcome)
     }
 
     @Test
-    fun `the fetch window never exceeds what whoop-poc accepts`() = runBlocking {
-        val edge = SessionWindow("edge", NOW - 30 * 86400 + 10, NOW - 30 * 86400 + 1800)
-        val source = FakeSource(FetchResult.Ok(emptyList(), NOW))
-        auto(FakeStore(listOf(edge)), source).run(CONFIG)
-        val (since, until) = source.asked.single()
-        assertTrue(until - since <= WORKOUTS_MAX_WINDOW_SECONDS)
-    }
-
-    @Test
-    fun `runIfDue needs a config and throttles`() = runBlocking {
-        val store = FakeStore(emptyList())
-        val source = FakeSource(FetchResult.Unreachable)
+    fun `not configured, nothing waiting, and throttling`() = runBlocking {
+        val source = FakeWindowSource(emptyMap())
+        assertEquals(AutoMatchOutcome.NotConfigured, auto(FakeStore(listOf(today)), source).runIfDue(null, LastRun()))
+        assertEquals(AutoMatchOutcome.NothingToMatch, auto(FakeStore(emptyList()), source).run(config))
         val last = LastRun(intervalMs = 60_000)
-        val a = auto(store, source)
-        assertEquals(AutoMatchOutcome.NotConfigured, a.runIfDue(null, last))
-        assertEquals(AutoMatchOutcome.NothingToMatch, a.runIfDue(CONFIG, last))
-        assertEquals(AutoMatchOutcome.TooSoon, a.runIfDue(CONFIG, last))
-        assertTrue(last.tryStart(NOW * 1000 + 60_000))
+        assertIs<AutoMatchOutcome.Done>(auto(FakeStore(listOf(today)), source).runIfDue(config, last))
+        assertEquals(AutoMatchOutcome.TooSoon, auto(FakeStore(listOf(today)), source).runIfDue(config, last))
     }
 }

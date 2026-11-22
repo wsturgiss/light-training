@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 13,
-    "identityHash": "cdae3eb2194ef599265aaca45ff0f856",
+    "identityHash": "de2ad8ba1045b7461e2e51b0e35a19a6",
     "entities": [
       {
         "tableName": "muscle_groups",
@@ -333,7 +333,7 @@
       },
       {
         "tableName": "session_heart_rate",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`session_id` TEXT NOT NULL, `status` TEXT NOT NULL, `source` TEXT, `source_id` TEXT, `start_unix` INTEGER, `end_unix` INTEGER, `avg_bpm` INTEGER, `max_bpm` INTEGER, `zone_seconds` TEXT, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`session_id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`session_id` TEXT NOT NULL, `status` TEXT NOT NULL, `source` TEXT, `source_id` TEXT, `start_unix` INTEGER, `end_unix` INTEGER, `avg_bpm` INTEGER, `max_bpm` INTEGER, `zone_seconds` TEXT, `updated_at` INTEGER NOT NULL, `peak_5s_bpm` INTEGER, PRIMARY KEY(`session_id`))",
         "fields": [
           {
             "fieldPath": "sessionId",
@@ -387,6 +387,11 @@
             "columnName": "updated_at",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "peak5sBpm",
+            "columnName": "peak_5s_bpm",
+            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -399,7 +404,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'cdae3eb2194ef599265aaca45ff0f856')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'de2ad8ba1045b7461e2e51b0e35a19a6')"
     ]
   }
 }

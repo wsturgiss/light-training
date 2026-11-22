@@ -81,7 +81,15 @@ internal class SessionExportStore(
      * so the file stands on its own in cloud storage rather than referencing an exercise id the
      * reader has no way to look up.
      */
-    fun writeCardio(session: CardioSession, exerciseName: String, heartRate: SessionHeartRate? = null) {
+    /** [modifiedAt] is the session's version: its `updatedAt`, or its heart rate's last change if
+     * that is later (see TrainingRepository.sessionVersion), so a heart-rate change moves the file
+     * into the next backup window. */
+    fun writeCardio(
+        session: CardioSession,
+        exerciseName: String,
+        heartRate: SessionHeartRate? = null,
+        modifiedAt: Long = session.updatedAt,
+    ) {
         val payload = CardioJson(
             id = session.id,
             exercise = exerciseName,
@@ -98,7 +106,7 @@ internal class SessionExportStore(
             id = session.id,
             fileName = fileNameFor(KIND_CARDIO, session.date.toString(), session.id),
             body = json.encodeToString(payload),
-            modifiedAt = session.updatedAt,
+            modifiedAt = modifiedAt,
         )
     }
 
@@ -300,8 +308,9 @@ private data class CardioJson(
     val heartRate: HeartRateJson? = null,
 )
 
-/** A session's heart rate. `none: true` when the user said it has none; otherwise the summary,
- * with `matched` "auto" or "manual". */
+/** A session's heart rate. `none: true` when the user said it has none, or (with `source`, `start`
+ * and `end`) when the source recorded nothing during it; otherwise the summary, with `matched`
+ * "auto" or "manual". */
 @Serializable
 private data class HeartRateJson(
     val none: Boolean = false,
@@ -313,10 +322,17 @@ private data class HeartRateJson(
     val maxBpm: Int? = null,
     val zoneSeconds: Map<String, Int>? = null,
     val matched: String? = null,
+    val peak5sBpm: Int? = null,
 )
 
 private fun SessionHeartRate.toJson(): HeartRateJson = when (this) {
     SessionHeartRate.Declined -> HeartRateJson(none = true)
+    is SessionHeartRate.NoData -> HeartRateJson(
+        none = true,
+        source = source,
+        start = Instant.ofEpochSecond(startUnix).toString(),
+        end = Instant.ofEpochSecond(endUnix).toString(),
+    )
     is SessionHeartRate.Attached -> HeartRateJson(
         source = summary.source,
         sourceId = summary.sourceId,
@@ -326,6 +342,7 @@ private fun SessionHeartRate.toJson(): HeartRateJson = when (this) {
         maxBpm = summary.maxBpm,
         zoneSeconds = summary.zoneSeconds.toSortedMap(),
         matched = if (auto) "auto" else "manual",
+        peak5sBpm = summary.peak5sBpm,
     )
 }
 

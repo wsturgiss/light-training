@@ -1,6 +1,25 @@
 # light-training
 
+## Heart rate in the coach webhook (branch `feat/hr-webhook`, 2026-11-22)
+`feat/hr-automatch` and `feature/coach-webhook` combined on the light-sdk v0.2.3 sync. Contract in
+`tool/WEBHOOK.md`, "Heart rate".
+- **Auto-match reads each session's own window** from whoop-poc's `GET /v1/hr` (avg/max over worn
+  1-minute means, 5-second peak, seconds per zone, `covered`). Covered with readings: attached;
+  covered with none: `NO_DATA` (final); not covered: left for the next run. `/v1/workouts` stays
+  for the manual picker. Runs on home show, at the start of every webhook run, and from Settings,
+  at most every 5 min; 20 sessions per run, newest first (back-fill).
+- **Webhook payload** gains `deliveryType` ("new"/"update"), `previouslySentAt` and `heartRate`
+  (status attached/pending/none/declined/unavailable, `final`, `covered`, source, avg, max,
+  peak 5 s, zone seconds). A heart-rate change moves the session's version
+  (`sessionVersion` = max of `updated_at` and `session_heart_rate.updated_at`), so the session
+  goes out again as an update; the session row itself isn't touched.
+- **Room 13**: `session_heart_rate` (with `peak_5s_bpm`), auto-migration 12 -> 13. Room 12 is the
+  webhook's delivery columns, which the phone already has. versionCode 7.
+- [x] Code, JVM tests, `:tool:assembleDebug`
+- [ ] On-device: not installed anywhere yet (see ~/Projects/briefs/light-training-hr-webhook-RESULTS.md).
+
 ## Heart rate auto-match from whoop-poc (STU-43 option 1, branch `feat/hr-automatch`)
+Superseded in part by `feat/hr-webhook` above (auto-match now reads `/v1/hr`; table is Room 13).
 Plan:
 - **Source:** whoop-poc's API in LAN mode (`GET /v1/workouts`, bearer token; whoop-poc `API.md`).
   Its detected workouts (high-HR periods) have an id like `2026-11-13-0733`, start/end, avg, max

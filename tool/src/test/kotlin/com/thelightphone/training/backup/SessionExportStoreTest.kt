@@ -131,6 +131,32 @@ class SessionExportStoreTest {
     }
 
     @Test
+    fun `no data is exported as none with its source and span, and the 5-second peak is exported`() {
+        store.writeCardio(
+            cardio(id = SESSION_ID), exerciseName = "Running",
+            heartRate = SessionHeartRate.NoData("whoop-poc", 1_794_573_180, 1_794_573_780),
+        )
+        val none = Json.parseToJsonElement(store.allFiles().single().readText()).jsonObject["heartRate"]!!.jsonObject
+        assertEquals("true", none["none"]?.jsonPrimitive?.content)
+        assertEquals("whoop-poc", none.string("source"))
+        assertEquals("2026-11-13T12:33:00Z", none.string("start"))
+
+        val summary = HeartRateSummary("whoop-poc", null, 1_794_573_180, 1_794_573_780, 140, 156, emptyMap(), peak5sBpm = 168)
+        store.writeCardio(cardio(id = SESSION_ID), exerciseName = "Running", heartRate = SessionHeartRate.Attached(summary, auto = true))
+        val hr = Json.parseToJsonElement(store.allFiles().single().readText()).jsonObject["heartRate"]!!.jsonObject
+        assertEquals("168", hr["peak5sBpm"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `a cardio export written at a later version moves into a later backup window`() {
+        val session = cardio(id = SESSION_ID)
+        val later = session.updatedAt + 3_600_000
+        store.writeCardio(session, exerciseName = "Running", modifiedAt = later)
+        assertTrue(store.isUpToDate(SESSION_ID, later))
+        assertFalse(store.isUpToDate(SESSION_ID, session.updatedAt))
+    }
+
+    @Test
     fun `workout exports carry no heart rate`() {
         store.writeWorkout(workout(id = SESSION_ID))
         assertFalse("heartRate" in Json.parseToJsonElement(store.allFiles().single().readText()).jsonObject)

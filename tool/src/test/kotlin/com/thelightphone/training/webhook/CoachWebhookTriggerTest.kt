@@ -109,6 +109,31 @@ class CoachWebhookTriggerTest {
         assertFalse(CoachWebhookTrigger.isDue(state(completedAt = EDIT), now = EDIT, activeSince = Long.MAX_VALUE))
     }
 
+    // --- Heart rate changes (lastEditedAt is the session version, sessionEditedAt the user's edit) ---
+
+    @Test
+    fun `heart rate arriving for a session already sent since activeSince makes it due as an update`() {
+        val sent = state(lastEditedAt = EDIT + 10.hoursMs, completedAt = EDIT, sentEditedAt = EDIT)
+            .copy(sessionEditedAt = EDIT, lastSentAt = EDIT + 1_000)
+        assertTrue(isDue(sent, now = EDIT + 10.hoursMs))
+        assertTrue(CoachWebhookTrigger.isUpdate(sent, ACTIVE_SINCE))
+    }
+
+    @Test
+    fun `heart rate arriving for an old session never sent does not post it`() {
+        val old = state(lastEditedAt = EDIT, completedAt = ACTIVE_SINCE - 10.hoursMs)
+            .copy(sessionEditedAt = ACTIVE_SINCE - 10.hoursMs)
+        assertFalse(isDue(old, now = EDIT))
+    }
+
+    @Test
+    fun `a session sent to a previous URL is new to the current one`() {
+        val sentBefore = state(lastEditedAt = EDIT, completedAt = EDIT, sentEditedAt = EDIT - 1)
+            .copy(lastSentAt = ACTIVE_SINCE - 1)
+        assertTrue(isDue(sentBefore, now = EDIT))
+        assertFalse(CoachWebhookTrigger.isUpdate(sentBefore, ACTIVE_SINCE))
+    }
+
     // --- dueSessions ---
 
     @Test

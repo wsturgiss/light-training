@@ -21,9 +21,10 @@ data class HrPeriod(
     val avgBpm: Int,
     val maxBpm: Int,
     val zoneSeconds: Map<String, Int>,
+    val peak5sBpm: Int? = null,
 ) {
     fun toSummary(source: String = WHOOP_POC_SOURCE): HeartRateSummary =
-        HeartRateSummary(source, id, startUnix, endUnix, avgBpm, maxBpm, zoneSeconds)
+        HeartRateSummary(source, id, startUnix, endUnix, avgBpm, maxBpm, zoneSeconds, peak5sBpm)
 }
 
 /** A cardio session is saved when its timer stops: it ran for [CardioSession.durationSeconds]
@@ -70,25 +71,6 @@ fun matchSession(
         1 -> MatchResult.Single(fits.single())
         else -> MatchResult.Ambiguous(fits.sortedBy { it.startUnix })
     }
-}
-
-/**
- * Auto-match for many sessions at once: each session id to the period to attach. A session gets
- * one only when [matchSession] says [MatchResult.Single] and no other session in [windows] also
- * fits that period (two sessions over one period are for the user to sort out).
- */
-fun autoMatches(
-    windows: List<SessionWindow>,
-    periods: List<HrPeriod>,
-    newestUnix: Long?,
-    claimed: Set<String>,
-): Map<String, HrPeriod> {
-    val singles = windows.mapNotNull { window ->
-        (matchSession(window, periods, newestUnix, claimed) as? MatchResult.Single)?.let { window to it.period }
-    }
-    return singles
-        .filter { (window, period) -> windows.none { it != window && overlaps(period, it) } }
-        .associate { (window, period) -> window.sessionId to period }
 }
 
 /**

@@ -39,6 +39,7 @@ import com.thelightphone.training.model.TrainingPreferences
 import com.thelightphone.training.model.TrainingRepository
 import com.thelightphone.training.model.heartRateConfigFrom
 import com.thelightphone.training.model.trainingRepository
+import com.thelightphone.training.webhook.CoachWebhook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,6 +62,8 @@ data class HeartRateSettingsUiState(
 class HeartRateSettingsViewModel(
     private val dataStore: DataStore<Preferences>,
     private val repository: TrainingRepository,
+    /** Asks the coach webhook to send what's due (see CoachWebhook.requestSend). */
+    private val requestWebhookSend: suspend () -> Unit = {},
 ) : LightViewModel<Unit>() {
 
     private val _uiState = MutableStateFlow(HeartRateSettingsUiState())
@@ -111,7 +114,10 @@ class HeartRateSettingsViewModel(
                 when (val r = WhoopPocClient(config).fetch(now - 86400, now)) {
                     is FetchResult.Ok -> {
                         val matched = when (val o = HeartRateAutoMatch(repository).run(config)) {
-                            is AutoMatchOutcome.Done -> " Matched ${o.attached} session(s); ${o.waiting} still waiting."
+                            is AutoMatchOutcome.Done -> {
+                                if (o.attached + o.noData > 0) requestWebhookSend()
+                                " Matched ${o.attached} session(s), ${o.noData} with none recorded; ${o.waiting} still waiting."
+                            }
                             else -> ""
                         }
                         "Connected: ${r.periods.size} period(s) in the last day.$matched"
@@ -137,7 +143,7 @@ class HeartRateSettingsScreen(
     private val repository = lightContext.trainingRepository()
 
     override fun createViewModel(): HeartRateSettingsViewModel =
-        HeartRateSettingsViewModel(lightContext.dataStore, repository)
+        HeartRateSettingsViewModel(lightContext.dataStore, repository) { CoachWebhook.requestSend(lightContext) }
 
     @Composable
     override fun Content() {

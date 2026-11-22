@@ -35,6 +35,7 @@ import com.thelightphone.training.model.DistanceUnit
 import com.thelightphone.training.model.TrainingPreferences
 import com.thelightphone.training.model.TrainingRepository
 import com.thelightphone.training.model.WorkoutSession
+import com.thelightphone.training.heartrate.AutoMatchOutcome
 import com.thelightphone.training.heartrate.HeartRateAutoMatch
 import com.thelightphone.training.heartrate.LastRun
 import com.thelightphone.training.model.distanceUnitFromStorage
@@ -77,6 +78,8 @@ class HomeScreenViewModel(
     private val dataStore: DataStore<Preferences>,
     private val repository: TrainingRepository,
     syncWebhookSchedule: suspend () -> Unit,
+    /** Asks the coach webhook to send what's due (see CoachWebhook.requestSend). */
+    private val requestWebhookSend: suspend () -> Unit = {},
 ) : LightViewModel<Unit>() {
 
     val activities = MutableStateFlow<List<LoggedActivity>>(emptyList())
@@ -119,12 +122,14 @@ class HomeScreenViewModel(
         return repository.copySession(sourceId)?.id ?: createAndInsertNewSession()
     }
 
-    /** Attaches heart rate to recent cardio sessions when the source is reachable; silent otherwise
-     * (off home Wi-Fi it simply tries again on a later show). Throttled by [LastRun.process]. */
+    /** Reads heart rate for cardio sessions still waiting for it when the source is reachable;
+     * silent otherwise (off home Wi-Fi it simply tries again on a later show). Throttled by
+     * [LastRun.process]. Anything it records goes to the coach webhook as an update. */
     private fun autoMatchHeartRate() {
         viewModelScope.launch(Dispatchers.IO) {
             val config = heartRateConfigFrom(dataStore.data.first())
-            HeartRateAutoMatch(repository).runIfDue(config, LastRun.process)
+            val outcome = HeartRateAutoMatch(repository).runIfDue(config, LastRun.process)
+            if (outcome is AutoMatchOutcome.Done && outcome.attached + outcome.noData > 0) requestWebhookSend()
         }
     }
 
@@ -152,7 +157,12 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeSc
         get() = HomeScreenViewModel::class.java
 
     override fun createViewModel(): HomeScreenViewModel =
-        HomeScreenViewModel(lightContext.dataStore, repository) { CoachWebhook.syncSchedule(lightContext) }
+        HomeScreenViewModel(
+            lightContext.dataStore,
+            repository,
+            syncWebhookSchedule = { CoachWebhook.syncSchedule(lightContext) },
+            requestWebhookSend = { CoachWebhook.requestSend(lightContext) },
+        )
 
     @Composable
     override fun Content() {

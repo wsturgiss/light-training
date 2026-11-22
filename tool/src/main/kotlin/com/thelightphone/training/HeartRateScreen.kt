@@ -35,7 +35,9 @@ import com.thelightphone.training.heartrate.SessionWindow
 import com.thelightphone.training.heartrate.WHOOP_POC_SOURCE
 import com.thelightphone.training.heartrate.WORKOUTS_MAX_WINDOW_SECONDS
 import com.thelightphone.training.heartrate.WhoopPocClient
+import com.thelightphone.training.heartrate.WindowResult
 import com.thelightphone.training.heartrate.heartRateLine
+import com.thelightphone.training.heartrate.isReadable
 import com.thelightphone.training.heartrate.matchSession
 import com.thelightphone.training.heartrate.overlaps
 import com.thelightphone.training.heartrate.periodDetail
@@ -47,6 +49,7 @@ import com.thelightphone.training.heartrate.zoneLines
 import com.thelightphone.training.model.SessionHeartRate
 import com.thelightphone.training.model.TrainingRepository
 import com.thelightphone.training.model.heartRateConfigFrom
+import com.thelightphone.training.webhook.CoachWebhook
 import com.thelightphone.training.model.trainingRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -87,6 +90,8 @@ class HeartRateViewModel(
     private val sessionId: String,
     private val dataStore: DataStore<Preferences>,
     private val repository: TrainingRepository,
+    /** Called after the session's heart rate changes; asks the coach webhook to send the update. */
+    private val onHeartRateChanged: suspend () -> Unit = {},
 ) : LightViewModel<Unit>() {
 
     private val _uiState = MutableStateFlow(HeartRateUiState())
@@ -127,13 +132,16 @@ class HeartRateViewModel(
         _uiState.update { it.copy(heartRate = value, changing = false) }
         viewModelScope.launch(Dispatchers.IO) {
             repository.setHeartRate(sessionId, value)
+            onHeartRateChanged()
             if (value == SessionHeartRate.Declined && _uiState.value.periods == PeriodsState.Idle) loadPeriods()
         }
     }
 
     /**
-     * Fetches the periods around this session. A session with no heart rate that exactly one
-     * period fits gets it attached here, as auto-match would have.
+     * Fetches the periods around this session. A session with no heart rate first gets its own
+     * window read, as auto-match would
+     * (see [com.thelightphone.training.heartrate.HeartRateAutoMatch]): covered with readings attaches
+     * them, covered with none records [SessionHeartRate.NoData].
      */
     private suspend fun loadPeriods() {
         val config: HeartRateConfig? = heartRateConfigFrom(dataStore.data.first())
@@ -156,9 +164,13 @@ class HeartRateViewModel(
         val claimed = repository.claimedSourceIds(WHOOP_POC_SOURCE) - setOfNotNull(own)
         val match = window?.let { matchSession(it, result.periods, result.newestUnix, claimed) } ?: MatchResult.NoMatch
         _uiState.update { it.copy(periods = PeriodsState.Loaded(match, pickerOrder(window, result.periods, claimed))) }
-        if (state.heartRate == null && match is MatchResult.Single) {
-            val value = SessionHeartRate.Attached(match.period.toSummary(), auto = true)
+        if (state.heartRate == null && window != null && isReadable(window)) {
+            val read = WhoopPocClient(config).heartRate(window) as? WindowResult.Ok ?: return
+            if (!read.covered) return
+            val value = read.summary?.let { SessionHeartRate.Attached(it, auto = true) }
+                ?: SessionHeartRate.NoData(WHOOP_POC_SOURCE, window.startUnix, window.endUnix)
             repository.setHeartRate(sessionId, value)
+            onHeartRateChanged()
             _uiState.update { it.copy(heartRate = value) }
         }
     }
@@ -176,7 +188,7 @@ class HeartRateScreen(
     private val repository = lightContext.trainingRepository()
 
     override fun createViewModel(): HeartRateViewModel =
-        HeartRateViewModel(sessionId, lightContext.dataStore, repository)
+        HeartRateViewModel(sessionId, lightContext.dataStore, repository) { CoachWebhook.requestSend(lightContext) }
 
     @Composable
     override fun Content() {
@@ -247,6 +259,7 @@ private fun AttachedContent(attached: SessionHeartRate.Attached, zone: ZoneId) {
     ) {
         DetailRow(label = "Average", value = "${s.avgBpm} bpm")
         DetailRow(label = "Max", value = "${s.maxBpm} bpm")
+        s.peak5sBpm?.let { DetailRow(label = "Peak (5 s)", value = "$it bpm") }
         DetailRow(label = "Time", value = timeSpan(s.startUnix, s.endUnix, zone))
         val zones = zoneLines(s)
         if (zones.isNotEmpty()) DetailRow(label = "Time in zone", value = zones.joinToString("\n"))
@@ -336,7 +349,11 @@ internal fun HeartRateRow(heartRate: SessionHeartRate?, sourceConfigured: Boolea
 
 /** What the picker says above its rows. */
 internal fun statusMessage(state: HeartRateUiState): String? {
-    val declined = if (state.heartRate == SessionHeartRate.Declined) "Marked as no heart rate. " else ""
+    val declined = when (state.heartRate) {
+        SessionHeartRate.Declined -> "Marked as no heart rate. "
+        is SessionHeartRate.NoData -> "Whoop recorded no heart rate during this session. "
+        else -> ""
+    }
     val body = when (val p = state.periods) {
         PeriodsState.Idle, PeriodsState.Loading -> "Looking for heart-rate periods…"
         PeriodsState.NotConfigured -> "Set the whoop-poc address and token in Settings → Heart Rate."

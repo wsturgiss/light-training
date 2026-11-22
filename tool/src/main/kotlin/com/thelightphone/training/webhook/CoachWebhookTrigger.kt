@@ -13,11 +13,16 @@ internal enum class SessionKind { WEIGHTS, CARDIO }
 internal data class DeliveryState(
     val sessionId: String,
     val kind: SessionKind,
-    /** The session's `updatedAt`: its last edit, in epoch millis. */
+    /** The session's version, in epoch millis: the later of its `updatedAt` and its heart rate's
+     * last change (TrainingRepository.sessionVersion). Sent as the payload's `lastEditedAt`. */
     val lastEditedAt: Long,
+    /** The session's own `updatedAt`: the user's last edit, ignoring heart rate. */
+    val sessionEditedAt: Long = lastEditedAt,
     val completedAt: Long?,
     /** The [lastEditedAt] the last successful send carried; null if never sent. */
     val sentEditedAt: Long?,
+    /** Epoch millis of the last successful send; null if never sent. */
+    val lastSentAt: Long? = null,
 ) {
     /** Never sent, or edited since the last send. */
     val hasUnsentChanges: Boolean
@@ -33,9 +38,11 @@ internal data class DeliveryState(
  * - it has sat unedited for [IDLE_FALLBACK] -- the user walked away without tapping "Complete
  *   workout", so the coach still hears about it.
  *
- * Only sessions edited at or after the webhook's `activeSince` are ever considered. Without
- * that cutoff, switching the webhook on would immediately post the user's entire history, since
- * every pre-existing session is "never sent" and long idle.
+ * Only sessions the user edited at or after the webhook's `activeSince`, or that were already
+ * sent at or after it, are ever considered. Without that cutoff, switching the webhook on would
+ * immediately post the user's entire history, since every pre-existing session is "never sent"
+ * and long idle. Heart rate arriving for an old session counts as a change only if the receiver
+ * already has the session: back-filling heart rate doesn't post history either.
  *
  * "Unsent changes" compares the edit time a send carried with the session's current one, rather
  * than comparing the send time with the edit time: an edit landing while a send is in flight is
@@ -45,11 +52,20 @@ internal object CoachWebhookTrigger {
     val IDLE_FALLBACK: Duration = 45.minutes
 
     fun isDue(state: DeliveryState, now: Long, activeSince: Long): Boolean {
-        if (state.lastEditedAt < activeSince) return false
+        if (!isEligible(state, activeSince)) return false
         if (!state.hasUnsentChanges) return false
         if (state.completedAt != null) return true
         return now - state.lastEditedAt >= IDLE_FALLBACK.inWholeMilliseconds
     }
+
+    /** Edited by the user since [activeSince], or already sent to the receiver since then. */
+    fun isEligible(state: DeliveryState, activeSince: Long): Boolean =
+        state.sessionEditedAt >= activeSince || (state.lastSentAt != null && state.lastSentAt >= activeSince)
+
+    /** Whether the receiver already has an earlier version of the session: the payload's
+     * `deliveryType` is "update" rather than "new". */
+    fun isUpdate(state: DeliveryState, activeSince: Long): Boolean =
+        state.lastSentAt != null && state.lastSentAt >= activeSince
 
     /** The sessions in [states] that are due, oldest edit first. */
     fun dueSessions(states: List<DeliveryState>, now: Long, activeSince: Long): List<DeliveryState> =

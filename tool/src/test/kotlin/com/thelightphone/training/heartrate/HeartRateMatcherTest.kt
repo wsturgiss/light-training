@@ -51,16 +51,6 @@ class HeartRateMatcherTest {
     }
 
     @Test
-    fun `auto-match skips a period that fits two sessions`() {
-        val shared = period("shared", T0 + 600, 30)
-        val other = SessionWindow("s2", T0 + 1500, T0 + 2400)
-        assertEquals(emptyMap(), autoMatches(listOf(session, other), listOf(shared), synced, emptySet()))
-        val own = period("own", T0 + 5000, 10)
-        val later = SessionWindow("s3", T0 + 4900, T0 + 5800)
-        assertEquals(mapOf("s3" to own), autoMatches(listOf(session, later), listOf(own), T0 + 9000, emptySet()))
-    }
-
-    @Test
     fun `picker lists overlapping periods first, then the nearest`() {
         val fit = period("fit", T0, 10)
         val near = period("near", T0 + 3600, 10)

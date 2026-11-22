@@ -9,8 +9,13 @@ import com.thelightphone.sdk.LightJobHandler
 import com.thelightphone.sdk.LightJobResult
 import com.thelightphone.sdk.LightWork
 import com.thelightphone.sdk.SealedLightContext
+import com.thelightphone.training.heartrate.HeartRateAutoMatch
+import com.thelightphone.training.heartrate.LastRun
+import com.thelightphone.training.heartrate.cardioWindow
 import com.thelightphone.training.model.TrainingPreferences
 import com.thelightphone.training.model.TrainingRepository
+import com.thelightphone.training.model.heartRateConfigFrom
+import com.thelightphone.training.model.sessionVersion
 import com.thelightphone.training.model.trainingRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -42,6 +47,10 @@ val coachWebhookJob: LightJobHandler = { ctx, _ -> CoachWebhook.deliverDue(ctx) 
  * - **Idle fallback**: a periodic sweep every [SWEEP_INTERVAL] picks up sessions that have gone
  *   [CoachWebhookTrigger.IDLE_FALLBACK] without an edit, so they go out 45-60 min after the last
  *   edit rather than at exactly 45. (WorkManager's minimum period is 15 min.)
+ * - **Heart rate**: each run first runs [HeartRateAutoMatch] (throttled by [LastRun.process], so
+ *   at most every 5 min whoever runs it). Heart rate it attaches makes the session due again, and
+ *   it goes out in the same run as an "update". A cardio session saved before Whoop has synced
+ *   goes out at once with heart rate "pending", and again once a later run finds the heart rate.
  */
 internal object CoachWebhook {
     val SWEEP_INTERVAL: Duration = 15.minutes
@@ -130,6 +139,9 @@ internal object CoachWebhook {
             if (!config.isActive) return@withContext success("Webhook off")
 
             val repository = ctx.trainingRepository()
+            val heartRateConfig = heartRateConfigFrom(ctx.dataStore.data.first())
+            // Failures (off home Wi-Fi) change nothing; sessions stay pending for a later run.
+            HeartRateAutoMatch(repository).runIfDue(heartRateConfig, LastRun.process)
             val now = System.currentTimeMillis()
             val due = CoachWebhookTrigger.dueSessions(repository.deliveryStates(config.activeSince), now, config.activeSince)
             if (due.isEmpty()) return@withContext success("Nothing due")
@@ -138,7 +150,8 @@ internal object CoachWebhook {
             var delivered = 0
             var failure: DeliveryOutcome? = null
             for (state in due) {
-                val prepared = repository.prepare(state) ?: continue // deleted since it was listed
+                val prepared = repository.prepare(state, config.activeSince, heartRateConfig != null)
+                    ?: continue // deleted since it was listed
                 when (val outcome = client.post(CoachWebhookPayload.encode(prepared.payload))) {
                     DeliveryOutcome.Delivered -> {
                         repository.markDelivered(state.kind, state.sessionId, System.currentTimeMillis(), prepared.lastEditedAt)
@@ -182,12 +195,29 @@ internal object CoachWebhook {
 
     /** Loads the session as it stands now. The payload and the recorded `sentEditedAt` both come
      * from this one read, so an edit landing mid-send leaves the session still due. */
-    private suspend fun TrainingRepository.prepare(state: DeliveryState): Prepared? = when (state.kind) {
-        SessionKind.WEIGHTS -> getSession(state.sessionId)?.let {
-            Prepared(CoachWebhookPayload.forWorkout(it), it.updatedAt)
-        }
-        SessionKind.CARDIO -> getCardioSession(state.sessionId)?.let {
-            Prepared(CoachWebhookPayload.forCardio(it, exerciseName(it.exerciseId)), it.updatedAt)
+    private suspend fun TrainingRepository.prepare(
+        state: DeliveryState,
+        activeSince: Long,
+        heartRateConfigured: Boolean,
+    ): Prepared? {
+        val previouslySentAt = state.lastSentAt.takeIf { CoachWebhookTrigger.isUpdate(state, activeSince) }
+        return when (state.kind) {
+            SessionKind.WEIGHTS -> getSession(state.sessionId)?.let {
+                Prepared(CoachWebhookPayload.forWorkout(it, previouslySentAt), it.updatedAt)
+            }
+            SessionKind.CARDIO -> getCardioSession(state.sessionId)?.let { session ->
+                val heartRate = heartRateWithTime(session.id)
+                val version = sessionVersion(session.updatedAt, heartRate?.second)
+                val heartRateJson = WebhookHeartRateJson.from(
+                    heartRate?.first, heartRate?.second, cardioWindow(session), heartRateConfigured,
+                )
+                Prepared(
+                    CoachWebhookPayload.forCardio(
+                        session, exerciseName(session.exerciseId), heartRateJson, version, previouslySentAt,
+                    ),
+                    version,
+                )
+            }
         }
     }
 }

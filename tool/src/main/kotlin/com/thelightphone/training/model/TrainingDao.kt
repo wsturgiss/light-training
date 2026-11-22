@@ -99,7 +99,14 @@ internal interface CardioSessionDao {
     )
     suspend fun updateResult(id: String, durationSeconds: Int, distanceKm: Double?, pace: String?, updatedAt: Long)
 
-    @Query("SELECT id, updated_at, completed_at, sent_updated_at FROM cardio_sessions WHERE updated_at >= :since")
+    /** Sessions edited, or sent, at or after [since], with their heart rate's last change. A
+     * heart-rate change alone doesn't bring in a session that hasn't been sent since [since]. */
+    @Query(
+        "SELECT c.id, c.updated_at, c.completed_at, c.sent_updated_at, c.last_sent_at, " +
+            "h.updated_at AS heart_rate_updated_at " +
+            "FROM cardio_sessions c LEFT JOIN session_heart_rate h ON h.session_id = c.id " +
+            "WHERE c.updated_at >= :since OR c.last_sent_at >= :since",
+    )
     suspend fun deliveryStates(since: Long): List<DeliveryStateRow>
 
     @Query("UPDATE cardio_sessions SET last_sent_at = :sentAt, sent_updated_at = :sentUpdatedAt WHERE id = :id")
@@ -152,7 +159,10 @@ internal interface WorkoutSessionDao {
     )
     suspend fun markCompleted(id: String, completedAt: Long)
 
-    @Query("SELECT id, updated_at, completed_at, sent_updated_at FROM workout_sessions WHERE updated_at >= :since")
+    @Query(
+        "SELECT id, updated_at, completed_at, sent_updated_at, last_sent_at, NULL AS heart_rate_updated_at " +
+            "FROM workout_sessions WHERE updated_at >= :since",
+    )
     suspend fun deliveryStates(since: Long): List<DeliveryStateRow>
 
     @Query("UPDATE workout_sessions SET last_sent_at = :sentAt, sent_updated_at = :sentUpdatedAt WHERE id = :id")

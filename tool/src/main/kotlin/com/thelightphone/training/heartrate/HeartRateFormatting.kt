@@ -14,6 +14,7 @@ private val dayFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE MMM 
 fun heartRateLine(heartRate: SessionHeartRate?): String = when (heartRate) {
     null -> "Not matched yet"
     SessionHeartRate.Declined -> "None"
+    is SessionHeartRate.NoData -> "None recorded"
     is SessionHeartRate.Attached -> "avg ${heartRate.summary.avgBpm} · max ${heartRate.summary.maxBpm} bpm"
 }
 
