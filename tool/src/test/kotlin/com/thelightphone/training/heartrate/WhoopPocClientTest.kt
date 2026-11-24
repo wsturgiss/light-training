@@ -168,11 +168,11 @@ class WhoopPocClientTest {
     @Test
     fun `series asks report for enough hours and keeps the session's minutes`() = runBlocking {
         val seen = mutableListOf<String>()
-        val body = """{"schema":"whoop-poc/report@1","hr":{"series":{"points":[[999,90],[1000,100],[1060,110],[2000,120]]}}}"""
+        val body = """{"schema":"whoop-poc/report@1","hr":{"series":{"points":[[999,90],[1000,100],[1060,110],[2000,120]]}},"zones":{"Z1":125}}"""
         val base = serve(200, body, seen)
         val now = 1000L + 2 * 3600
         val r = WhoopPocClient(HeartRateConfig(base, "secret")).series(1000, 2000, nowUnix = now)
-        assertEquals(SeriesResult.Ok(listOf(HrPoint(1000, 100.0), HrPoint(1060, 110.0))), r)
+        assertEquals(SeriesResult.Ok(listOf(HrPoint(1000, 100.0), HrPoint(1060, 110.0)), listOf(ZoneThreshold("Z1", 125))), r)
         assertEquals(listOf("/v1/report?hours=3&series=minute Bearer secret"), seen)
     }
 

@@ -83,4 +83,64 @@ class HeartRateSeriesTest {
         assertEquals(listOf(pts.take(3), pts.drop(3)), graphSegments(pts))
         assertTrue(graphSegments(emptyList()).isEmpty())
     }
+
+    private fun zonesOf(zones: String) =
+        assertIs<SeriesResult.Ok>(parseReportSeries("""{"schema":"whoop-poc/report@1","zones":$zones}""")).zones
+
+    @Test
+    fun `zones parse from the report alongside the series`() {
+        val body = """{"schema":"whoop-poc/report@1","hr":{"series":{"points":[[1,100]]}},
+            "zones":{"max_hr":190,"rest_hr":60,"Z1":125,"Z2":138,"Z3":151,"Z4":164,"Z5":177,
+                     "max_hr_source":"default","observed_peak":{"bpm":182}}}"""
+        val r = assertIs<SeriesResult.Ok>(parseReportSeries(body))
+        assertEquals(listOf(HrPoint(1, 100.0)), r.points)
+        assertEquals(
+            listOf(ZoneThreshold("Z1", 125), ZoneThreshold("Z2", 138), ZoneThreshold("Z3", 151), ZoneThreshold("Z4", 164), ZoneThreshold("Z5", 177)),
+            r.zones,
+        )
+    }
+
+    @Test
+    fun `partial zones keep the ones present`() {
+        assertEquals(listOf(ZoneThreshold("Z2", 138), ZoneThreshold("Z4", 164)), zonesOf("""{"Z2":138,"Z4":163.6}"""))
+    }
+
+    @Test
+    fun `missing or malformed zones are empty, the series still parses`() {
+        assertTrue(assertIs<SeriesResult.Ok>(parseReportSeries(REPORT)).zones.isEmpty())
+        assertEquals(3, assertIs<SeriesResult.Ok>(parseReportSeries(REPORT)).points.size)
+        assertTrue(zonesOf("null").isEmpty())
+        assertTrue(zonesOf("[125,138]").isEmpty())
+        assertTrue(zonesOf("\"Z1\"").isEmpty())
+        assertTrue(zonesOf("""{"Z1":"125","Z2":null,"Z3":{"bpm":151},"Z4":[164]}""").isEmpty())
+    }
+
+    @Test
+    fun `ticks step by 10 when that gives at most six labels, else wider`() {
+        assertEquals(listOf(110, 120, 130, 140, 150, 160), graphTicks(GraphAxis(110, 160)))
+        assertEquals(listOf(120, 130), graphTicks(GraphAxis(120, 130)))
+        assertEquals(listOf(100, 120, 140, 160), graphTicks(GraphAxis(100, 160)))
+        assertEquals(listOf(120, 140, 160, 180), graphTicks(GraphAxis(110, 180)))
+        assertEquals(listOf(60, 80, 100, 120, 140, 160), graphTicks(GraphAxis(60, 170)))
+        assertEquals(listOf(60, 90, 120, 150, 180), graphTicks(GraphAxis(60, 190)))
+        assertTrue(graphTicks(GraphAxis(40, 200)).size in 3..6)
+    }
+
+    @Test
+    fun `only thresholds within the axis are drawn, ends included`() {
+        val zones = listOf(ZoneThreshold("Z1", 125), ZoneThreshold("Z2", 138), ZoneThreshold("Z3", 151), ZoneThreshold("Z4", 164), ZoneThreshold("Z5", 177))
+        assertEquals(listOf("Z2", "Z3"), zonesInRange(zones, GraphAxis(130, 160)).map { it.name })
+        assertEquals(listOf("Z1", "Z2", "Z3", "Z4"), zonesInRange(zones, GraphAxis(125, 164)).map { it.name })
+        assertTrue(zonesInRange(zones, GraphAxis(90, 120)).isEmpty())
+        assertTrue(zonesInRange(emptyList(), GraphAxis(90, 200)).isEmpty())
+    }
+
+    @Test
+    fun `threshold heights come from the same scale as the line`() {
+        val axis = GraphAxis(100, 200)
+        val scale = GraphScale(0, 1, axis, width = 400f, height = 200f)
+        val ys = zonesInRange(listOf(ZoneThreshold("Z1", 125), ZoneThreshold("Z3", 150), ZoneThreshold("Z5", 200)), axis)
+            .map { scale.y(it.bpm.toDouble()) }
+        assertEquals(listOf(150f, 100f, 0f), ys)
+    }
 }

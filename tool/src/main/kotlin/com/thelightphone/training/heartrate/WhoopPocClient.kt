@@ -94,7 +94,7 @@ class WhoopPocClient(
             "/v1/report?hours=$hours&series=minute",
             parse = { body ->
                 when (val r = parseReportSeries(body)) {
-                    is SeriesResult.Ok -> SeriesResult.Ok(pointsInWindow(r.points, startUnix, endUnix))
+                    is SeriesResult.Ok -> r.copy(points = pointsInWindow(r.points, startUnix, endUnix))
                     else -> r
                 }
             },

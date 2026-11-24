@@ -34,6 +34,7 @@ import com.thelightphone.training.heartrate.MatchResult
 import com.thelightphone.training.heartrate.RecheckResult
 import com.thelightphone.training.heartrate.SeriesResult
 import com.thelightphone.training.heartrate.HrPoint
+import com.thelightphone.training.heartrate.ZoneThreshold
 import com.thelightphone.training.heartrate.SessionWindow
 import com.thelightphone.training.heartrate.WHOOP_POC_SOURCE
 import com.thelightphone.training.heartrate.WORKOUTS_MAX_WINDOW_SECONDS
@@ -85,7 +86,12 @@ sealed interface GraphState {
     data object Loading : GraphState
 
     /** [points] is never empty. */
-    data class Loaded(val startUnix: Long, val endUnix: Long, val points: List<HrPoint>) : GraphState
+    data class Loaded(
+        val startUnix: Long,
+        val endUnix: Long,
+        val points: List<HrPoint>,
+        val zones: List<ZoneThreshold>,
+    ) : GraphState
 
     /** Not configured, out of `/v1/report`'s reach, a failed fetch, or nothing worn. */
     data object Unavailable : GraphState
@@ -139,7 +145,7 @@ class HeartRateViewModel(
             val config = heartRateConfigFrom(dataStore.data.first())
             val result = config?.let { WhoopPocClient(it).series(s.startUnix, s.endUnix) }
             val graph = if (result is SeriesResult.Ok && result.points.isNotEmpty()) {
-                GraphState.Loaded(s.startUnix, s.endUnix, result.points)
+                GraphState.Loaded(s.startUnix, s.endUnix, result.points, result.zones)
             } else {
                 GraphState.Unavailable
             }
@@ -312,7 +318,7 @@ private fun AttachedContent(attached: SessionHeartRate.Attached, graph: GraphSta
         )
         when (graph) {
             is GraphState.Loaded ->
-                HeartRateGraph(graph.points, graph.startUnix, graph.endUnix, zone, Modifier.padding(bottom = 16.dp))
+                HeartRateGraph(graph.points, graph.zones, graph.startUnix, graph.endUnix, zone, Modifier.padding(bottom = 16.dp))
             GraphState.Idle, GraphState.Loading -> GraphNote("Loading graph…")
             GraphState.Unavailable -> GraphNote("Graph unavailable")
         }
