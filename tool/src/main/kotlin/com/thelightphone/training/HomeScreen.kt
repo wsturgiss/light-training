@@ -29,6 +29,7 @@ import com.thelightphone.sdk.ui.LightThemeController
 import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
+import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
 import com.thelightphone.training.model.CardioSession
 import com.thelightphone.training.model.DistanceUnit
@@ -289,7 +290,8 @@ private fun ActivityList(
     LightScrollView(
         modifier = Modifier
             .fillMaxSize()
-            .padding(UiConstants.SpacedScrollPadding),
+            // Start-only padding like other Light tools, so the scrollbar gutter sits at the right edge.
+            .padding(start = 1f.gridUnitsAsDp(), top = 12.dp, bottom = 12.dp),
     ) {
         activities.forEach { activity ->
             when (activity) {
