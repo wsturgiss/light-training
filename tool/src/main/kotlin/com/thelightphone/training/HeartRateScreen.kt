@@ -32,11 +32,15 @@ import com.thelightphone.training.heartrate.HeartRateConfig
 import com.thelightphone.training.heartrate.HrPeriod
 import com.thelightphone.training.heartrate.MatchResult
 import com.thelightphone.training.heartrate.RecheckResult
+import com.thelightphone.training.heartrate.SeriesResult
+import com.thelightphone.training.heartrate.HrPoint
 import com.thelightphone.training.heartrate.SessionWindow
 import com.thelightphone.training.heartrate.WHOOP_POC_SOURCE
 import com.thelightphone.training.heartrate.WORKOUTS_MAX_WINDOW_SECONDS
 import com.thelightphone.training.heartrate.WhoopPocClient
 import com.thelightphone.training.heartrate.canRecheck
+import com.thelightphone.training.heartrate.clockSpan
+import com.thelightphone.training.heartrate.durationAverageLine
 import com.thelightphone.training.heartrate.heartRateLine
 import com.thelightphone.training.heartrate.isReadable
 import com.thelightphone.training.heartrate.matchSession
@@ -46,14 +50,13 @@ import com.thelightphone.training.heartrate.periodTitle
 import com.thelightphone.training.heartrate.pickerOrder
 import com.thelightphone.training.heartrate.recheckResult
 import com.thelightphone.training.heartrate.sourceLine
-import com.thelightphone.training.heartrate.timeSpan
-import com.thelightphone.training.heartrate.zoneLines
 import com.thelightphone.training.model.SessionHeartRate
 import com.thelightphone.training.model.TrainingRepository
 import com.thelightphone.training.model.heartRateConfigFrom
 import com.thelightphone.training.webhook.CoachWebhook
 import com.thelightphone.training.model.trainingRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,6 +79,18 @@ sealed interface PeriodsState {
     data class Loaded(val match: MatchResult, val periods: List<HrPeriod>) : PeriodsState
 }
 
+/** The attached view's graph, for the attached summary's span. */
+sealed interface GraphState {
+    data object Idle : GraphState
+    data object Loading : GraphState
+
+    /** [points] is never empty. */
+    data class Loaded(val startUnix: Long, val endUnix: Long, val points: List<HrPoint>) : GraphState
+
+    /** Not configured, out of `/v1/report`'s reach, a failed fetch, or nothing worn. */
+    data object Unavailable : GraphState
+}
+
 data class HeartRateUiState(
     val loading: Boolean = true,
     val heartRate: SessionHeartRate? = null,
@@ -85,6 +100,7 @@ data class HeartRateUiState(
     val periods: PeriodsState = PeriodsState.Idle,
     /** What the last "Check again" found when it read this session's own window; null until then. */
     val recheck: RecheckResult? = null,
+    val graph: GraphState = GraphState.Idle,
 ) {
     val attached: SessionHeartRate.Attached? get() = heartRate as? SessionHeartRate.Attached
     val showPicker: Boolean get() = !loading && (attached == null || changing)
@@ -106,7 +122,28 @@ class HeartRateViewModel(
             val heartRate = repository.heartRate(sessionId)
             val window = repository.sessionWindow(sessionId)
             _uiState.update { it.copy(loading = false, heartRate = heartRate, window = window) }
-            if (heartRate !is SessionHeartRate.Attached) loadPeriods()
+            if (heartRate is SessionHeartRate.Attached) loadGraph(heartRate) else loadPeriods()
+        }
+    }
+
+    private var graphJob: Job? = null
+
+    /** Fetches the graph's points for [attached]'s span. Reads only; stores nothing. */
+    private fun loadGraph(attached: SessionHeartRate.Attached) {
+        val s = attached.summary
+        val loaded = _uiState.value.graph
+        if (loaded is GraphState.Loaded && loaded.startUnix == s.startUnix && loaded.endUnix == s.endUnix) return
+        graphJob?.cancel()
+        _uiState.update { it.copy(graph = GraphState.Loading) }
+        graphJob = viewModelScope.launch(Dispatchers.IO) {
+            val config = heartRateConfigFrom(dataStore.data.first())
+            val result = config?.let { WhoopPocClient(it).series(s.startUnix, s.endUnix) }
+            val graph = if (result is SeriesResult.Ok && result.points.isNotEmpty()) {
+                GraphState.Loaded(s.startUnix, s.endUnix, result.points)
+            } else {
+                GraphState.Unavailable
+            }
+            _uiState.update { it.copy(graph = graph) }
         }
     }
 
@@ -136,6 +173,7 @@ class HeartRateViewModel(
     /** Declining shows the picker, so its periods are fetched if they haven't been yet. */
     private fun set(value: SessionHeartRate) {
         _uiState.update { it.copy(heartRate = value, changing = false) }
+        if (value is SessionHeartRate.Attached) loadGraph(value)
         viewModelScope.launch(Dispatchers.IO) {
             repository.setHeartRate(sessionId, value)
             onHeartRateChanged()
@@ -176,6 +214,7 @@ class HeartRateViewModel(
                 repository.setHeartRate(sessionId, result.value)
                 onHeartRateChanged()
                 _uiState.update { it.copy(heartRate = result.value) }
+                (result.value as? SessionHeartRate.Attached)?.let(::loadGraph)
             }
             if (recheck) _uiState.update { it.copy(recheck = result) }
         }
@@ -221,7 +260,7 @@ class HeartRateScreen(
                     val attached = state.attached
                     when {
                         state.loading -> Unit
-                        attached != null && !state.changing -> AttachedContent(attached, zone)
+                        attached != null && !state.changing -> AttachedContent(attached, state.graph, zone)
                         else -> PickerContent(state, zone, onPick = viewModel::pick, onDecline = viewModel::decline)
                     }
                 }
@@ -255,20 +294,28 @@ class HeartRateScreen(
     }
 }
 
+/** The attached summary as one line, its clock span, and the graph of the span. */
 @Composable
-private fun AttachedContent(attached: SessionHeartRate.Attached, zone: ZoneId) {
+private fun AttachedContent(attached: SessionHeartRate.Attached, graph: GraphState, zone: ZoneId) {
     val s = attached.summary
     LightScrollView(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 32.dp, vertical = 16.dp),
     ) {
-        DetailRow(label = "Average", value = "${s.avgBpm} bpm")
-        DetailRow(label = "Max", value = "${s.maxBpm} bpm")
-        s.peak5sBpm?.let { DetailRow(label = "Peak (5 s)", value = "$it bpm") }
-        DetailRow(label = "Time", value = timeSpan(s.startUnix, s.endUnix, zone))
-        val zones = zoneLines(s)
-        if (zones.isNotEmpty()) DetailRow(label = "Time in zone", value = zones.joinToString("\n"))
+        LightText(text = durationAverageLine(s), variant = LightTextVariant.Copy)
+        LightText(
+            text = clockSpan(s.startUnix, s.endUnix, zone),
+            variant = LightTextVariant.Detail,
+            lighten = true,
+            modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
+        )
+        when (graph) {
+            is GraphState.Loaded ->
+                HeartRateGraph(graph.points, graph.startUnix, graph.endUnix, zone, Modifier.padding(bottom = 16.dp))
+            GraphState.Idle, GraphState.Loading -> GraphNote("Loading graph…")
+            GraphState.Unavailable -> GraphNote("Graph unavailable")
+        }
         LightText(
             text = sourceLine(attached),
             variant = LightTextVariant.Detail,
@@ -396,4 +443,14 @@ private fun recheckLine(recheck: RecheckResult?): String? = when (recheck) {
         is FetchResult.Failed -> "Checked again: ${r.message}. "
         is FetchResult.Ok -> null
     }
+}
+
+@Composable
+private fun GraphNote(text: String) {
+    LightText(
+        text = text,
+        variant = LightTextVariant.Fine,
+        lighten = true,
+        modifier = Modifier.padding(bottom = 16.dp),
+    )
 }

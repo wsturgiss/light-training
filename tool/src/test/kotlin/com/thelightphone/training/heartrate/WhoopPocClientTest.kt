@@ -166,6 +166,26 @@ class WhoopPocClientTest {
     }
 
     @Test
+    fun `series asks report for enough hours and keeps the session's minutes`() = runBlocking {
+        val seen = mutableListOf<String>()
+        val body = """{"schema":"whoop-poc/report@1","hr":{"series":{"points":[[999,90],[1000,100],[1060,110],[2000,120]]}}}"""
+        val base = serve(200, body, seen)
+        val now = 1000L + 2 * 3600
+        val r = WhoopPocClient(HeartRateConfig(base, "secret")).series(1000, 2000, nowUnix = now)
+        assertEquals(SeriesResult.Ok(listOf(HrPoint(1000, 100.0), HrPoint(1060, 110.0))), r)
+        assertEquals(listOf("/v1/report?hours=3&series=minute Bearer secret"), seen)
+    }
+
+    @Test
+    fun `series older than 31 days asks nothing`() = runBlocking {
+        val seen = mutableListOf<String>()
+        val base = serve(200, "{}", seen)
+        val now = 1_795_400_000L
+        assertEquals(SeriesResult.TooOld, WhoopPocClient(HeartRateConfig(base, "t")).series(now - 40 * 86400, now - 40 * 86400 + 1800, now))
+        assertTrue(seen.isEmpty())
+    }
+
+    @Test
     fun `zone seconds round-trip through the column format`() {
         val zones = mapOf("Z2" to 360, "Z0" to 0, "Z1" to 180)
         assertEquals("Z0=0,Z1=180,Z2=360", encodeZoneSeconds(zones))

@@ -59,8 +59,9 @@ const val WORKOUTS_MAX_WINDOW_SECONDS = 31 * 86400L
 const val HR_WINDOW_MAX_SECONDS = 24 * 3600L
 
 /**
- * whoop-poc's API: `GET /v1/workouts` ([fetch], the picker's periods) and `GET /v1/hr`
- * ([heartRate], one session's window, for auto-match). Blocking: call it off the main thread.
+ * whoop-poc's API: `GET /v1/workouts` ([fetch], the picker's periods), `GET /v1/hr`
+ * ([heartRate], one session's window, for auto-match) and `GET /v1/report` ([series], the
+ * attached view's graph). Blocking: call it off the main thread.
  * The token is sent only as the Authorization header and never logged.
  */
 class WhoopPocClient(
@@ -79,6 +80,25 @@ class WhoopPocClient(
             "/v1/hr?since=${window.startUnix}&until=$until",
             parse = { parseHrWindow(it, window.startUnix, until) },
             failed = { WindowResult.Failed(it) },
+        )
+    }
+
+    /**
+     * Every worn minute's mean heart rate in [startUnix, endUnix), from `/v1/report?series=minute`
+     * (whose window ends now). [SeriesResult.TooOld] without a request when [startUnix] is out of
+     * the report's reach.
+     */
+    suspend fun series(startUnix: Long, endUnix: Long, nowUnix: Long = System.currentTimeMillis() / 1000): SeriesResult {
+        val hours = reportHours(startUnix, nowUnix) ?: return SeriesResult.TooOld
+        return get(
+            "/v1/report?hours=$hours&series=minute",
+            parse = { body ->
+                when (val r = parseReportSeries(body)) {
+                    is SeriesResult.Ok -> SeriesResult.Ok(pointsInWindow(r.points, startUnix, endUnix))
+                    else -> r
+                }
+            },
+            failed = { SeriesResult.Failed(it) },
         )
     }
 

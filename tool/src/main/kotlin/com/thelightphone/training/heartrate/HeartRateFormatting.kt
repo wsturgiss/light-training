@@ -19,11 +19,19 @@ fun heartRateLine(heartRate: SessionHeartRate?): String = when (heartRate) {
 }
 
 /** "07:33–07:43 (10 min)" in [zone]. */
-fun timeSpan(startUnix: Long, endUnix: Long, zone: ZoneId): String {
-    val a = Instant.ofEpochSecond(startUnix).atZone(zone)
-    val b = Instant.ofEpochSecond(endUnix).atZone(zone)
-    return "${a.format(timeFormat)}–${b.format(timeFormat)} (${minutes(endUnix - startUnix)})"
-}
+fun timeSpan(startUnix: Long, endUnix: Long, zone: ZoneId): String =
+    "${clockSpan(startUnix, endUnix, zone)} (${minutes(endUnix - startUnix)})"
+
+/** "07:33–07:43" in [zone]. */
+fun clockSpan(startUnix: Long, endUnix: Long, zone: ZoneId): String =
+    "${clockTime(startUnix, zone)}–${clockTime(endUnix, zone)}"
+
+/** "07:33" in [zone]. */
+fun clockTime(unix: Long, zone: ZoneId): String = Instant.ofEpochSecond(unix).atZone(zone).format(timeFormat)
+
+/** "30 min · avg 110 bpm", the attached view's headline. */
+fun durationAverageLine(summary: HeartRateSummary): String =
+    "${minutes(summary.durationSeconds)} · avg ${summary.avgBpm} bpm"
 
 /** "Thu Nov 13 · 07:33–07:43 (10 min)", a picker row's title. */
 fun periodTitle(period: HrPeriod, zone: ZoneId): String =
