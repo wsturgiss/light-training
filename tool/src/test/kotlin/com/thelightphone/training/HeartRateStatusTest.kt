@@ -3,6 +3,7 @@ package com.thelightphone.training
 import com.thelightphone.training.heartrate.FetchResult
 import com.thelightphone.training.heartrate.HrPeriod
 import com.thelightphone.training.heartrate.MatchResult
+import com.thelightphone.training.heartrate.RecheckResult
 import com.thelightphone.training.heartrate.SessionWindow
 import com.thelightphone.training.model.SessionHeartRate
 import kotlin.test.Test
@@ -37,5 +38,18 @@ class HeartRateStatusTest {
     fun `a declined session says so`() {
         val m = message(PeriodsState.Loaded(MatchResult.NoMatch, listOf(p)), heartRate = SessionHeartRate.Declined)!!
         assertTrue(m.startsWith("Marked as no heart rate. "))
+    }
+
+    @Test
+    fun `check again says what it found`() {
+        val noData = SessionHeartRate.NoData("whoop-poc", 1000, 2000)
+        fun recheck(r: RecheckResult) = statusMessage(
+            HeartRateUiState(loading = false, heartRate = noData, window = window,
+                periods = PeriodsState.Loaded(MatchResult.NoMatch, emptyList()), recheck = r),
+        )!!
+        assertTrue(recheck(RecheckResult.Unchanged).startsWith("Checked again: no heart rate in this session's time. "))
+        assertTrue(recheck(RecheckResult.NotSynced).startsWith("Checked again: Whoop hasn't synced"))
+        assertTrue(recheck(RecheckResult.Failed(FetchResult.Unreachable)).startsWith("Checked again: can't reach whoop-poc. "))
+        assertTrue(message(PeriodsState.Loaded(MatchResult.NoMatch, emptyList()), heartRate = noData)!!.startsWith("Whoop recorded no heart rate"))
     }
 }

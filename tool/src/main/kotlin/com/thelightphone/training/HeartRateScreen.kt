@@ -31,11 +31,12 @@ import com.thelightphone.training.heartrate.FetchResult
 import com.thelightphone.training.heartrate.HeartRateConfig
 import com.thelightphone.training.heartrate.HrPeriod
 import com.thelightphone.training.heartrate.MatchResult
+import com.thelightphone.training.heartrate.RecheckResult
 import com.thelightphone.training.heartrate.SessionWindow
 import com.thelightphone.training.heartrate.WHOOP_POC_SOURCE
 import com.thelightphone.training.heartrate.WORKOUTS_MAX_WINDOW_SECONDS
 import com.thelightphone.training.heartrate.WhoopPocClient
-import com.thelightphone.training.heartrate.WindowResult
+import com.thelightphone.training.heartrate.canRecheck
 import com.thelightphone.training.heartrate.heartRateLine
 import com.thelightphone.training.heartrate.isReadable
 import com.thelightphone.training.heartrate.matchSession
@@ -43,6 +44,7 @@ import com.thelightphone.training.heartrate.overlaps
 import com.thelightphone.training.heartrate.periodDetail
 import com.thelightphone.training.heartrate.periodTitle
 import com.thelightphone.training.heartrate.pickerOrder
+import com.thelightphone.training.heartrate.recheckResult
 import com.thelightphone.training.heartrate.sourceLine
 import com.thelightphone.training.heartrate.timeSpan
 import com.thelightphone.training.heartrate.zoneLines
@@ -81,6 +83,8 @@ data class HeartRateUiState(
     /** Choosing a different period for a session that already has one. */
     val changing: Boolean = false,
     val periods: PeriodsState = PeriodsState.Idle,
+    /** What the last "Check again" found when it read this session's own window; null until then. */
+    val recheck: RecheckResult? = null,
 ) {
     val attached: SessionHeartRate.Attached? get() = heartRate as? SessionHeartRate.Attached
     val showPicker: Boolean get() = !loading && (attached == null || changing)
@@ -115,8 +119,10 @@ class HeartRateViewModel(
         _uiState.update { it.copy(changing = false) }
     }
 
+    /** "Check again": re-fetches the periods and, for a session with no heart rate attached
+     * (none yet, or none recorded), reads its own window again. */
     fun refresh() {
-        viewModelScope.launch(Dispatchers.IO) { loadPeriods() }
+        viewModelScope.launch(Dispatchers.IO) { loadPeriods(recheck = true) }
     }
 
     fun pick(period: HrPeriod) {
@@ -138,18 +144,17 @@ class HeartRateViewModel(
     }
 
     /**
-     * Fetches the periods around this session. A session with no heart rate first gets its own
-     * window read, as auto-match would
-     * (see [com.thelightphone.training.heartrate.HeartRateAutoMatch]): covered with readings attaches
-     * them, covered with none records [SessionHeartRate.NoData].
+     * Fetches the periods around this session, then reads the session's own window as auto-match
+     * would (see [com.thelightphone.training.heartrate.HeartRateAutoMatch]) when it has no heart
+     * rate yet, or, with [recheck], when none was recorded. [recheckResult] decides what is stored.
      */
-    private suspend fun loadPeriods() {
+    private suspend fun loadPeriods(recheck: Boolean = false) {
         val config: HeartRateConfig? = heartRateConfigFrom(dataStore.data.first())
         if (config == null) {
             _uiState.update { it.copy(periods = PeriodsState.NotConfigured) }
             return
         }
-        _uiState.update { it.copy(periods = PeriodsState.Loading) }
+        _uiState.update { it.copy(periods = PeriodsState.Loading, recheck = null) }
         val state = _uiState.value
         val nowUnix = System.currentTimeMillis() / 1000
         val window = state.window
@@ -164,14 +169,15 @@ class HeartRateViewModel(
         val claimed = repository.claimedSourceIds(WHOOP_POC_SOURCE) - setOfNotNull(own)
         val match = window?.let { matchSession(it, result.periods, result.newestUnix, claimed) } ?: MatchResult.NoMatch
         _uiState.update { it.copy(periods = PeriodsState.Loaded(match, pickerOrder(window, result.periods, claimed))) }
-        if (state.heartRate == null && window != null && isReadable(window)) {
-            val read = WhoopPocClient(config).heartRate(window) as? WindowResult.Ok ?: return
-            if (!read.covered) return
-            val value = read.summary?.let { SessionHeartRate.Attached(it, auto = true) }
-                ?: SessionHeartRate.NoData(WHOOP_POC_SOURCE, window.startUnix, window.endUnix)
-            repository.setHeartRate(sessionId, value)
-            onHeartRateChanged()
-            _uiState.update { it.copy(heartRate = value) }
+        val current = state.heartRate
+        if ((current == null || recheck) && canRecheck(current) && window != null && isReadable(window)) {
+            val result = recheckResult(current, window, WhoopPocClient(config).heartRate(window))
+            if (result is RecheckResult.Store) {
+                repository.setHeartRate(sessionId, result.value)
+                onHeartRateChanged()
+                _uiState.update { it.copy(heartRate = result.value) }
+            }
+            if (recheck) _uiState.update { it.copy(recheck = result) }
         }
     }
 }
@@ -349,7 +355,7 @@ internal fun HeartRateRow(heartRate: SessionHeartRate?, sourceConfigured: Boolea
 
 /** What the picker says above its rows. */
 internal fun statusMessage(state: HeartRateUiState): String? {
-    val declined = when (state.heartRate) {
+    val declined = recheckLine(state.recheck) ?: when (state.heartRate) {
         SessionHeartRate.Declined -> "Marked as no heart rate. "
         is SessionHeartRate.NoData -> "Whoop recorded no heart rate during this session. "
         else -> ""
@@ -373,4 +379,21 @@ internal fun statusMessage(state: HeartRateUiState): String? {
         }
     }
     return body?.let { declined + it }
+}
+
+/** The line "Check again" leaves above the picker's status, or null when it didn't read the window. */
+private fun recheckLine(recheck: RecheckResult?): String? = when (recheck) {
+    null, RecheckResult.NotEligible -> null
+    RecheckResult.Unchanged -> "Checked again: no heart rate in this session's time. "
+    is RecheckResult.Store -> when (recheck.value) {
+        is SessionHeartRate.NoData -> "Checked again: no heart rate in this session's time. "
+        else -> null
+    }
+    RecheckResult.NotSynced -> "Checked again: Whoop hasn't synced past this session yet. "
+    is RecheckResult.Failed -> when (val r = recheck.result) {
+        FetchResult.Unreachable -> "Checked again: can't reach whoop-poc. "
+        FetchResult.Unauthorized -> "Checked again: whoop-poc refused the token. "
+        is FetchResult.Failed -> "Checked again: ${r.message}. "
+        is FetchResult.Ok -> null
+    }
 }
