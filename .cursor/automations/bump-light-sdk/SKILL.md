@@ -2,8 +2,8 @@
 name: bump-light-sdk
 description: >-
   Weekly check: if lightphone/light-sdk has a newer GitHub release than this
-  repo's sdkVersion, merge that tag and open a PR. Use for the bump-light-sdk
-  Cursor Automation.
+  repo's sdkVersion, merge that tag, open a PR, and auto-merge it. Use for the
+  bump-light-sdk Cursor Automation.
 ---
 
 # Bump light-sdk
@@ -19,7 +19,8 @@ Weekly cron. Work in **both** workspace repos that have this skill:
 - `light-dnd`
 - `light-training`
 
-Process each repo independently. Open a separate PR per repo when that repo is behind.
+Process each repo independently. Open (and merge) a separate PR per repo when that
+repo is behind.
 
 ## Per-repo steps
 
@@ -41,10 +42,14 @@ Process each repo independently. Open a separate PR per repo when that repo is b
 8. Push and open a PR to `main`.
    - Title: `Bump light-sdk to <version>`
    - Body: note the upstream tag + short SHA, summarize conflict resolutions, list what was verified.
+9. Auto-merge that PR into `main`.
+   - Wait for required checks / CI to go green when the repo has them.
+   - Merge with a **merge commit** (`gh pr merge --merge`), not squash or rebase — the upstream sync must stay a real merge in history.
+   - If merge is blocked (permissions, failing checks, review rules), leave the PR open and report why; do not force-merge.
 
 ## Do not
 
-- Squash the upstream merge.
+- Squash the upstream merge, or squash-merge the bump PR into `main`.
 - Edit files under `sdk/` to paper over API gaps — change `tool/` or stop and report.
 - Bump `tool/lighttool.toml` `versionCode` / `versionName` unless the human asked; that is a release submission concern, not an SDK sync.
 - Open a PR when the repo is already on the latest release.
