@@ -6,7 +6,7 @@ a tool for tracking lifting and cardio workouts built with the light-sdk for the
 | | | |
 |---|---|---|
 | ![Training sessions list](./docs/images/home.png) | ![Choosing a workout type](./docs/images/new-session.png) | ![Starting a strength workout, or copying a previous one](./docs/images/strength-start.png) |
-| ![Logged sets in a strength session](./docs/images/strength-session.png) | ![Cardio session with duration, distance and pace](./docs/images/cardio-session.png) | ![Duration timer](./docs/images/duration.png) |
+| ![A strength session: logged sets, and sets from last time](./docs/images/strength-session.png) | ![Cardio session with duration, distance and pace](./docs/images/cardio-session.png) | ![Duration timer](./docs/images/duration.png) |
 
 ## What it does
 

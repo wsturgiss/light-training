@@ -9,8 +9,9 @@
   auto-migration(s) for the delivery columns and `session_heart_rate`, plus INTERNET, CAMERA and
   `cleartext-http` back in `lighttool.toml`.
 - Interval training rows hidden (`UiConstants.INTERVAL_TRAINING_ENABLED`). STU-49/50 weekly plan not included.
-- [ ] Screenshots of the 0.3.0 build on a device (none taken; `docs/images/new-session.png` had its
-      "Coming soon" row painted out).
+- [x] Screenshots of 0.3.0 from the LP3 (2026-12-04): home, new-session, strength-start,
+      strength-session ("From last time"), settings in `docs/images/`. `cardio-session.png` and
+      `duration.png` are older shots, still accurate (those screens didn't change).
 
 ## First-launch crash: `ensureSeeded()` raced itself (branch `fix/seed-race`, 2026-10-11)
 - **Bug:** on a fresh install (or after Clear data) the tool crashed on first launch with
