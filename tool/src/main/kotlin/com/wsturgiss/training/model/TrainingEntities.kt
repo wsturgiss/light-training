@@ -17,9 +17,9 @@ internal data class ExerciseEntity(
     @PrimaryKey val id: String,
     val name: String,
     @ColumnInfo(name = "primary_muscle_group_id") val primaryMuscleGroupId: String,
-    /** Comma-joined muscle group ids; empty string when there are none. */
+    /** Comma-joined ids. */
     @ColumnInfo(name = "secondary_muscle_group_ids") val secondaryMuscleGroupIds: String,
-    /** Comma-joined [TrackedField] names; empty string when there are none. */
+    /** Comma-joined [TrackedField] names. */
     @ColumnInfo(name = "tracked_fields", defaultValue = "''") val trackedFields: String = "",
 )
 
@@ -27,15 +27,10 @@ internal data class ExerciseEntity(
 internal data class WorkoutSessionEntity(
     @PrimaryKey val id: String,
     val name: String,
-    /** ISO-8601 date string, e.g. "2024-01-31". */
+    /** ISO-8601, e.g. "2024-01-31". */
     val date: String,
-    /** Epoch millis, used to order same-day sessions by time; 0 for rows created before this
-     * column existed. */
     @ColumnInfo(name = "created_at", defaultValue = "0") val createdAt: Long = 0,
-    /** Epoch millis of the last edit to this session (or its exercises/sets). Drives which
-     * backup window the session's exported file lands in -- see SessionExportStore. */
     @ColumnInfo(name = "updated_at", defaultValue = "0") val updatedAt: Long = 0,
-    /** Epoch millis the user tapped "Complete workout"; null while the session is in progress. */
     @ColumnInfo(name = "completed_at") val completedAt: Long? = null,
 )
 
@@ -54,7 +49,7 @@ internal data class WeightSetEntity(
     @ColumnInfo(name = "order_index") val orderIndex: Int,
     val reps: Int,
     @ColumnInfo(name = "weight_kg") val weightKg: Double?,
-    /** [SetStatus] name: LOGGED or SUGGESTED. Existing rows default to LOGGED. */
+    /** [SetStatus] name. */
     @ColumnInfo(name = "status", defaultValue = "'LOGGED'") val status: String = SetStatus.LOGGED.name,
 )
 
@@ -77,26 +72,17 @@ internal data class IntervalPresetEntity(
     val rounds: Int,
 )
 
-/** A single logged cardio or interval session (steady-state or interval), independent of the
- * weight-training [WorkoutSessionEntity] graph. [durationSeconds] is user-entered and/or
- * filled in from the in-app timer -- see [TrainingRepository.insertCardioSession]. */
 @Entity(tableName = "cardio_sessions")
 internal data class CardioSessionEntity(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "exercise_id") val exerciseId: String,
-    /** ISO-8601 date string, e.g. "2024-01-31". */
+    /** ISO-8601, e.g. "2024-01-31". */
     val date: String,
     @ColumnInfo(name = "duration_seconds") val durationSeconds: Int,
     @ColumnInfo(name = "distance_km") val distanceKm: Double?,
     val pace: String?,
-    /** Epoch millis, used to order same-day sessions by time; 0 for rows created before this
-     * column existed. */
     @ColumnInfo(name = "created_at", defaultValue = "0") val createdAt: Long = 0,
-    /** Epoch millis of the last edit to this session. Drives which backup window the session's
-     * exported file lands in -- see SessionExportStore. */
     @ColumnInfo(name = "updated_at", defaultValue = "0") val updatedAt: Long = 0,
-    /** Epoch millis the session was logged as finished. Cardio is only ever saved once it's
-     * done, so this is set on insert; null for rows from before the column existed. */
     @ColumnInfo(name = "completed_at") val completedAt: Long? = null,
 )
 

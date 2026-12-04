@@ -19,11 +19,6 @@ import com.thelightphone.sdk.ui.LightIcons
 import com.thelightphone.sdk.ui.lightClickable
 import com.wsturgiss.training.model.Exercise
 
-/**
- * A simple, single-column exercise picker used by the cardio and interval mock-up flows.
- * Unlike [SessionPickExerciseContent] it takes an already-filtered exercise list (e.g. just
- * the "Cardio" muscle group) and skips the muscle-group subtitle, since it's implied.
- */
 @Composable
 fun ExercisePickerContent(
     title: String,
@@ -48,7 +43,6 @@ fun ExercisePickerContent(
 
         Column(modifier = Modifier.weight(1f)) {
             if (isLoading) {
-                // Avoid flashing the "no exercises" empty state while the initial load is in flight.
             } else if (exercises.isEmpty()) {
                 Column(modifier = Modifier.fillMaxSize().padding(32.dp)) {
                     LightText(

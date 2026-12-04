@@ -7,9 +7,6 @@ object UiConstants {
     val DenseScrollPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
     val SpacedScrollPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
 
-    /**
-     * Interval training (New Training Session > Interval Training, Settings > Interval Schemes)
-     * is built but not ready to ship. While false, neither entry point is shown at all.
-     */
+    /** Interval training is built but hidden until it's ready to ship. */
     const val INTERVAL_TRAINING_ENABLED = false
 }

@@ -68,25 +68,18 @@ private val detailDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern
 private val detailTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 private const val CARDIO_MUSCLE_GROUP_NAME = "Cardio"
 
-/** Which sub-screen of the session detail flow is currently shown. */
 sealed class SessionDetailMode {
-    /** Full breakdown of the session's exercises and sets. */
     data object Overview : SessionDetailMode()
 
-    /** Pick an exercise from the library. */
     data object PickExercise : SessionDetailMode()
 
-    /** Combined weight + reps entry for a new set, or to edit an existing one when
-     * [editingSetIndex] is set. Editing preserves [SetStatus] (does not auto-promote). */
+    /** Editing ([editingSetIndex] set) keeps the set's [SetStatus]. */
     data class AddSet(val exerciseIndex: Int, val editingSetIndex: Int? = null) : SessionDetailMode()
 
-    /** List of exercises with reorder/delete controls. */
     data object ManageExercises : SessionDetailMode()
 
-    /** Confirmation before deleting an exercise that already has logged sets. */
     data class ConfirmDeleteExercise(val exerciseIndex: Int) : SessionDetailMode()
 
-    /** Confirmation before deleting the whole workout. */
     data object ConfirmDeleteWorkout : SessionDetailMode()
 }
 
@@ -100,9 +93,8 @@ data class SessionDetailUiState(
     val draftReps: Int = DEFAULT_REPS,
     val draftWeightText: String = "",
     val errorModal: String? = null,
-    // Bumped every time a new add-set flow starts; see AddSetContent's sessionKey parameter.
+    // See AddSetContent's sessionKey.
     val addSetSession: Long = 0L,
-    // Set when an exercise was just added, so the overview scrolls it into view; consumed once handled.
     val scrollToLatestExercise: Boolean = false,
 ) {
     val hasLoggedData: Boolean
@@ -209,7 +201,6 @@ class SessionDetailViewModel(
                         exercise.copy(
                             sets = exercise.sets.mapIndexed { i, set ->
                                 if (i == setIndex) {
-                                    // Editing keeps status (suggested stays suggested).
                                     set.copy(reps = reps, weightKg = weightKg)
                                 } else {
                                     set
@@ -220,7 +211,6 @@ class SessionDetailViewModel(
                 },
             )
         } else {
-            // Manually adding a set mid-workout records what you did -> logged.
             val newSet = WeightSet(reps = reps, weightKg = weightKg, status = SetStatus.LOGGED)
             session.copy(
                 exercises = session.exercises.mapIndexed { index, exercise ->
@@ -234,7 +224,6 @@ class SessionDetailViewModel(
         persist(updatedSession)
     }
 
-    /** Promotes a suggested set to logged, preserving weight/reps. */
     fun confirmSuggestedSet(exerciseIndex: Int, setIndex: Int) {
         val session = _uiState.value.session ?: return
         val updatedSession = session.copy(
@@ -253,8 +242,6 @@ class SessionDetailViewModel(
         _uiState.update { it.copy(session = updatedSession) }
         persist(updatedSession)
     }
-
-    // --- Adding a whole new exercise to this past session ---
 
     fun startAddExercise() {
         _uiState.update { it.copy(mode = SessionDetailMode.PickExercise) }
@@ -304,8 +291,6 @@ class SessionDetailViewModel(
         _uiState.update { it.copy(session = updatedSession) }
         persist(updatedSession)
     }
-
-    // --- Managing exercises (reorder, delete) ---
 
     fun startManageExercises() {
         _uiState.update { it.copy(mode = SessionDetailMode.ManageExercises) }
@@ -386,10 +371,7 @@ class SessionDetailViewModel(
         _uiState.update { it.copy(errorModal = null) }
     }
 
-    /**
-     * Marks the session complete. Returns false, showing why, when there's nothing to complete
-     * yet.
-     */
+    /** False (with an error shown) if no set is logged yet. */
     suspend fun completeWorkout(): Boolean {
         if (!_uiState.value.hasLoggedSets) {
             _uiState.update { it.copy(errorModal = "Log at least one set before completing the workout.") }
@@ -705,7 +687,6 @@ private fun SessionOverviewContent(
                     contentDescription = "Manage Session",
                 ),
             ) + listOfNotNull(
-                // Once complete there's nothing left to complete.
                 LightBarButton.LightIcon(
                     icon = LightIcons.ACCEPT,
                     onClick = onComplete,
@@ -716,7 +697,6 @@ private fun SessionOverviewContent(
     }
 }
 
-/** "Completed 6:42 PM"; null while in progress. */
 private fun completionSummary(session: WorkoutSession): String? =
     session.completedAt?.let { "Completed ${formatLocalTime(it)}" }
 
@@ -729,9 +709,7 @@ private fun SessionPickExerciseContent(
     onBack: () -> Unit,
     onSelectExercise: (Exercise) -> Unit,
 ) {
-    // Cardio exercises are logged through the dedicated Steady-State/Interval flows (see
-    // CardioWorkoutContent.kt / IntervalWorkoutContent.kt), which track duration/distance/pace
-    // instead of sets -- so they're excluded from this strength-session picker.
+    // Cardio has its own flow, so it's left out of this picker.
     val cardioGroupIds = state.muscleGroups
         .filter { it.name.equals(CARDIO_MUSCLE_GROUP_NAME, ignoreCase = true) }
         .map { it.id }
@@ -856,7 +834,6 @@ private fun ManageExercisesContent(
                                 )
                             }
 
-                            // Reorder controls
                             if (index > 0) {
                                 LightIcon(
                                     icon = LightIcons.ARROW_DOWN,
@@ -886,7 +863,6 @@ private fun ManageExercisesContent(
                                 Box(modifier = Modifier.size(24.dp)) // Spacer for alignment
                             }
 
-                            // Delete exercise
                             LightIcon(
                                 icon = LightIcons.TRASH,
                                 size = 2f,

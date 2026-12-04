@@ -48,13 +48,9 @@ import kotlin.math.roundToInt
 
 private val cardioDetailDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
 
-/** Which sub-screen of the cardio detail flow is currently shown. Mirrors the shape of
- * [SessionDetailMode] in SessionDetailScreen.kt (Overview / gear-accessed Manage / confirm
- * delete) so editing a cardio session feels consistent with editing a strength workout. */
 enum class CardioDetailMode { OVERVIEW, MANAGE, EDIT, CONFIRM_DELETE }
 
-/** Which field is being edited via a nudge-wheel picker on the edit screen; null means none.
- * Pace is not editable -- it's computed from duration and distance, see [formatPace]. */
+/** Pace isn't editable: it's computed from duration and distance. */
 enum class CardioEditField { DURATION, DISTANCE }
 
 data class CardioSessionDetailUiState(
@@ -325,8 +321,6 @@ private fun CardioSessionOverviewContent(
     }
 }
 
-/** Reached via the gear button on the overview -- same pattern as SessionDetailScreen's
- * ManageExercisesContent -- and offers Edit and Delete. */
 @Composable
 private fun ManageCardioSessionContent(
     onBack: () -> Unit,

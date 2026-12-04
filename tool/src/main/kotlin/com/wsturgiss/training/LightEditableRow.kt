@@ -22,18 +22,7 @@ private const val CONTENT_VERTICAL_PADDING_UNITS = 0.25f
 private const val CONTENT_SPACING_UNITS = 0.25f
 private const val EDIT_ICON_SIZE_UNITS = 2f
 
-/**
- * Standard "editable row" shape used throughout LightOS list/detail screens:
- *
- * - the whole row is clickable (invokes [onClick])
- * - a larger label, with an optional smaller [superscript] shown above it
- *   and/or an optional smaller [subscript] shown below it
- * - a trailing pencil icon shown when [editable] is true, which invokes [onEdit]
- *   (or [onClick] if [onEdit] is not provided)
- *
- * Use this instead of hand-rolling row composables so that spacing, click
- * targets, and the edit affordance stay consistent across screens.
- */
+/** LightOS's editable row: label with optional super/subscript, pencil when [editable]. */
 @Composable
 internal fun LightEditableRow(
     label: String,

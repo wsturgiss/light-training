@@ -29,18 +29,9 @@ import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.lightClickable
 
-/** Which style of workout the user picked on [WorkoutStyleScreen]. */
 enum class WorkoutStyleChoice { STRENGTH, CARDIO, INTERVAL }
 
-/**
- * Lets the user pick which style of workout to start. Strength training reuses the existing
- * session flow; cardio and interval are mock-up flows exploring a new layout direction.
- *
- * Delivers the choice back to whoever navigated here (via [goBack]/[SimpleLightScreen]'s result
- * callback) instead of navigating onward itself -- that way this screen pops off the back stack
- * *before* the chosen workout screen goes on, so finishing e.g. a cardio session returns
- * straight to the caller (typically the home screen) instead of back through this picker.
- */
+/** Returns the choice via [goBack] so finishing a workout lands on home, not here. */
 class WorkoutStyleScreen(
     sealedActivity: SealedLightActivity,
 ) : SimpleLightScreen<WorkoutStyleChoice>(sealedActivity) {

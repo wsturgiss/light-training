@@ -46,45 +46,28 @@ private const val CARDIO_MUSCLE_GROUP_NAME = "Cardio"
 
 private enum class CardioMode { SELECT_EXERCISE, LOG }
 
-/** Which field is being edited via a nudge-wheel picker on the log screen; null means none.
- * Pace is not editable -- it's computed from duration and distance, see [formatPace]. */
 private enum class LogField { DURATION, DISTANCE }
 
-/**
- * Steady-state cardio logging: pick which cardio exercise, then log its duration (and any
- * tracked fields, e.g. distance/pace) either by hand or with an optional live stopwatch. The
- * timer lives directly on the duration wheel picker (see [DurationNudgeEntryContent]'s
- * `timerControls`) -- there's no separate timer screen, and no separate "timer value" to reconcile
- * with the duration: running the timer *is* setting the duration.
- */
+/** The timer runs on the duration wheel itself: running it is setting the duration. */
 class CardioWorkoutScreen(
     sealedActivity: SealedLightActivity,
 ) : SimpleLightScreen<Unit>(sealedActivity) {
 
     private val repository = lightContext.trainingRepository()
 
-    // Held on the screen (not inside `remember`) so `willShow()` -- called by the SDK when this
-    // screen becomes visible again, e.g. waking from sleep -- can resync it. See
-    // [syncDurationFromWallClock].
+    // On the screen, not in `remember`, so willShow() can resync it after sleep.
     private var isTimerRunning by mutableStateOf(false)
     private var durationSeconds by mutableStateOf<Int?>(null)
     private var timerStartRealtimeMillis by mutableStateOf(0L)
     private var timerBaseSecondsAtStart by mutableStateOf(0)
 
-    /**
-     * Anchors the running timer to a wall-clock reference instead of counting 1-second ticks,
-     * since the tick loop can get suspended while the screen is asleep (missed/delayed
-     * `delay(1000)` wakeups) and would otherwise silently under-count. `elapsedRealtime` keeps
-     * advancing through sleep (unlike `currentTimeMillis`, it's immune to clock changes).
-     */
+    /** Uses elapsedRealtime, not tick counting: ticks stall while the screen sleeps. */
     private fun syncDurationFromWallClock() {
         if (!isTimerRunning) return
         val elapsedSeconds = (SystemClock.elapsedRealtime() - timerStartRealtimeMillis) / 1000
         durationSeconds = timerBaseSecondsAtStart + elapsedSeconds.toInt()
     }
 
-    // Catches the timer up immediately when the screen becomes visible again (e.g. waking from
-    // sleep), rather than waiting for the next 1-second tick.
     override fun willShow() {
         syncDurationFromWallClock()
     }
@@ -214,7 +197,7 @@ class CardioWorkoutScreen(
     }
 }
 
-/** Exercises tagged with the "Cardio" muscle group, looked up by name (not a hardcoded id). */
+/** By group name, not a hardcoded id. */
 private suspend fun loadCardioExercises(repository: TrainingRepository): List<Exercise> {
     val cardioGroupIds = repository.muscleGroups.first()
         .filter { it.name.equals(CARDIO_MUSCLE_GROUP_NAME, ignoreCase = true) }
@@ -223,11 +206,6 @@ private suspend fun loadCardioExercises(repository: TrainingRepository): List<Ex
     return repository.exercises.first().filter { it.primaryMuscleGroupId in cardioGroupIds }
 }
 
-/**
- * Where a cardio result gets logged: duration plus any tracked fields (distance/pace). Duration
- * can be typed in directly, or timed live -- both happen on the same wheel picker (see
- * [DurationNudgeEntryContent]'s `timerControls`), so it's just another editable row here.
- */
 @Composable
 private fun LogResultsContent(
     exerciseName: String,

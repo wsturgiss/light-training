@@ -4,12 +4,7 @@ import com.thelightphone.sdk.SealedLightContext
 import com.thelightphone.sdk.buildDatabase
 import com.wsturgiss.training.backup.SessionExportStore
 
-/**
- * The single place the repository is constructed.
- *
- * Every screen used to open the database itself; screens now call this instead, so there is one
- * place that knows how the database and export store are built.
- */
+/** The only place the repository is built; screens call this. */
 internal fun SealedLightContext.trainingRepository(): TrainingRepository =
     TrainingRepository.getInstance(
         databaseProvider = {

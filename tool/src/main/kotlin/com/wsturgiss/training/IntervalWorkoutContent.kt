@@ -53,18 +53,10 @@ private const val CARDIO_MUSCLE_GROUP_NAME = "Cardio"
 private enum class IntervalMode { SELECT_EXERCISE, SELECT_PRESET, CONFIGURE, ACTIVE }
 private enum class IntervalPhase { WORK, REST }
 
-/** The one non-persisted picker entry: start from the same defaults as everything else, and
- * let the user tweak them by hand on the configure screen. Tabata, Nordic 4x4, and HIIT
- * 30/30 are seeded as real (editable/deletable) [IntervalScheme] rows instead of being
- * hardcoded here -- see [TrainingRepository.ensureSeeded]. */
 private const val CUSTOM_PRESET_TITLE = "Custom"
 private const val CUSTOM_PRESET_SUBTITLE = "Set your own work, rest, and rounds"
 
-/**
- * Mock-up for an interval workout: pick which cardio exercise, configure work/rest durations
- * and round count, then run a live work/rest countdown. Not wired to session persistence yet --
- * exploring the flow and layout only.
- */
+/** Not saved anywhere yet; hidden behind UiConstants.INTERVAL_TRAINING_ENABLED. */
 class IntervalWorkoutScreen(
     sealedActivity: SealedLightActivity,
 ) : SimpleLightScreen<Unit>(sealedActivity) {
@@ -138,7 +130,6 @@ class IntervalWorkoutScreen(
     }
 }
 
-/** Exercises tagged with the "Cardio" muscle group, looked up by name (not a hardcoded id). */
 private suspend fun loadCardioExercises(repository: TrainingRepository): List<Exercise> {
     val cardioGroupIds = repository.muscleGroups.first()
         .filter { it.name.equals(CARDIO_MUSCLE_GROUP_NAME, ignoreCase = true) }
@@ -173,7 +164,6 @@ private fun IntervalPresetContent(
                 .fillMaxSize()
                 .padding(UiConstants.SpacedScrollPadding),
         ) {
-            // Saved schemes (including the seeded defaults) first, fully manual "Custom" last.
             customSchemes.forEach { scheme ->
                 IntervalPresetRow(
                     icon = LightIcons.LARGE_LIST,

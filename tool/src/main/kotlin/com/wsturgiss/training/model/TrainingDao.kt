@@ -91,7 +91,6 @@ internal interface CardioSessionDao {
     @Query("SELECT COUNT(*) FROM cardio_sessions WHERE exercise_id = :exerciseId")
     suspend fun countByExerciseId(exerciseId: String): Int
 
-    /** Edits the logged result in place, leaving id, exercise, date and completion alone. */
     @Query(
         "UPDATE cardio_sessions SET duration_seconds = :durationSeconds, distance_km = :distanceKm, " +
             "pace = :pace, updated_at = :updatedAt WHERE id = :id",
@@ -133,20 +132,17 @@ internal interface WorkoutSessionDao {
     @Query("DELETE FROM workout_sessions WHERE id = :sessionId")
     suspend fun deleteSessionById(sessionId: String)
 
-    /** Returns the number of rows updated: 0 if the session has been deleted. */
+    /** 0 if the session has been deleted. */
     @Query("UPDATE workout_sessions SET name = :name, date = :date, updated_at = :updatedAt WHERE id = :id")
     suspend fun updateSessionDetails(id: String, name: String, date: String, updatedAt: Long): Int
 
-    /** Stamps [completedAt] as both the completion and the latest edit, so the backup export
-     * picks it up. A session that is already complete keeps its original completion time. */
+    /** Also stamps updated_at; an already-complete session keeps its first completion time. */
     @Query(
         "UPDATE workout_sessions SET completed_at = COALESCE(completed_at, :completedAt), " +
             "updated_at = :completedAt WHERE id = :id",
     )
     suspend fun markCompleted(id: String, completedAt: Long)
 
-    /** Inserts a full session graph (session row, its logged exercises, and their sets)
-     * in a single transaction. */
     @Transaction
     suspend fun insertFullSession(
         session: WorkoutSessionEntity,
@@ -156,14 +152,8 @@ internal interface WorkoutSessionDao {
         insertExercises(exercises)
     }
 
-    /**
-     * Replaces an existing session's exercises and sets (used when editing a session).
-     *
-     * The session row itself is updated in place rather than deleted and re-inserted, because
-     * the caller's copy of the session may be stale in its completion column ("Complete
-     * workout" writes it separately). A session deleted in the meantime stays deleted instead
-     * of being resurrected by a late edit.
-     */
+    /** Updates the session row in place, so a stale copy can't undo a completion or revive a
+     * deleted session. */
     @Transaction
     suspend fun replaceFullSession(
         session: WorkoutSessionEntity,

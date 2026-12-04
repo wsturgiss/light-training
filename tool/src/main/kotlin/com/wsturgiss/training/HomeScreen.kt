@@ -50,11 +50,7 @@ import java.util.UUID
 
 private val dateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d")
 
-/** Combines logged weight-training sessions and cardio sessions into one home-screen feed,
- * sorted together by date and then by [createdAt] -- so two sessions logged on the same day
- * order by when they actually happened, not by an arbitrary DB/merge order. There's no
- * separate persistence model for this, it's purely a display-time merge of
- * [TrainingRepository.listSessions] and [TrainingRepository.cardioSessions]. */
+/** Strength and cardio sessions merged for the home list, by date then createdAt. */
 sealed interface LoggedActivity {
     val date: LocalDate
     val createdAt: Long
@@ -102,11 +98,7 @@ class HomeScreenViewModel(
         return session.id
     }
 
-    /**
-     * Creates and persists a new session dated today carrying over [sourceId]'s exercises and
-     * sets. Falls back to an empty session if the source was deleted between the picker loading
-     * it and the user tapping it.
-     */
+    /** Falls back to an empty session if the source was deleted meanwhile. */
     suspend fun createAndInsertCopyOf(sourceId: String): String {
         repository.ensureSeeded()
         return repository.copySession(sourceId)?.id ?: createAndInsertNewSession()
@@ -207,8 +199,6 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeSc
         navigateTo(screenFactory = { SettingsScreen(it) })
     }
 
-    /** Creates the session the user just configured on [StrengthStartScreen] -- empty, or copied
-     * from a previous one -- and drops them straight into it. */
     private fun startStrengthSession(choice: StrengthStartChoice) {
         viewModel.viewModelScope.launch {
             val sessionId = withContext(Dispatchers.IO) {
@@ -261,7 +251,7 @@ private fun ActivityList(
     LightScrollView(
         modifier = Modifier
             .fillMaxSize()
-            // Start-only padding like other Light tools, so the scrollbar gutter sits at the right edge.
+            // Start-only, so the scrollbar sits at the right edge like other Light tools.
             .padding(start = 1f.gridUnitsAsDp(), top = 12.dp, bottom = 12.dp),
     ) {
         activities.forEach { activity ->

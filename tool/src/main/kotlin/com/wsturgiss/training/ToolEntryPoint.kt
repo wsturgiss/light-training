@@ -12,11 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 @EntryPoint
 object ToolEntryPoint : LightEntryPoint {
-    /**
-     * Exposes the session exports to Tool Manager, marked as backed up. LightOS reads this
-     * manifest to find what to back up, then lists and reads the files itself; nothing in the
-     * tool runs at backup time. See tool/PERSISTENCE.md.
-     */
+    /** Marks the session exports as backed up; LightOS reads them itself. */
     override fun getToolManagerManifest(): ClientToolManifest =
         ClientToolManifest(
             title = "Training",
@@ -28,7 +24,6 @@ object ToolEntryPoint : LightEntryPoint {
             ),
         )
 
-    // called when Tool first launches, use to initialize dependencies etc
     override suspend fun onToolCreate(
         serverData: StateFlow<LightServerData?>,
     ) {

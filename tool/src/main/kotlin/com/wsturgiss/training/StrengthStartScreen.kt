@@ -38,12 +38,9 @@ import java.time.format.DateTimeFormatter
 
 private val startDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d")
 
-/** How the user wants their new strength session seeded, chosen on [StrengthStartScreen]. */
 sealed interface StrengthStartChoice {
-    /** Start from nothing and add exercises by hand. */
     data object Empty : StrengthStartChoice
 
-    /** Duplicate the exercises and sets of the already-logged session with this id. */
     data class CopyOf(val sessionId: String) : StrengthStartChoice
 }
 
@@ -51,30 +48,19 @@ class StrengthStartViewModel(
     private val repository: TrainingRepository,
 ) : LightViewModel<StrengthStartChoice>() {
 
-    /** Past sessions offered as templates, newest first. */
     val templates = MutableStateFlow<List<WorkoutSession>>(emptyList())
     val loading = MutableStateFlow(true)
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
             repository.ensureSeeded()
-            // Sessions with no exercises would copy to nothing, so they'd be indistinguishable
-            // from starting empty -- leave them out rather than offer a no-op template.
             templates.value = repository.listSessions().filter { it.exercises.isNotEmpty() }
             loading.value = false
         }
     }
 }
 
-/**
- * Shown after picking Strength Training on [WorkoutStyleScreen]: start an empty session, or seed
- * the new one from a session already logged.
- *
- * Like [WorkoutStyleScreen], this reports the choice back to its caller (typically the home
- * screen) via [goBack] rather than acting on it here, so this screen pops off the back stack
- * before the session detail screen goes on -- backing out of the new workout lands on the home
- * feed instead of on this picker.
- */
+/** Returns the choice via [goBack] so backing out of the new workout lands on home, not here. */
 class StrengthStartScreen(
     sealedActivity: SealedLightActivity,
 ) : LightScreen<StrengthStartChoice, StrengthStartViewModel>(sealedActivity) {
@@ -118,8 +104,6 @@ class StrengthStartScreen(
                         onClick = { goBack(StrengthStartChoice.Empty) },
                     )
 
-                    // Nothing is rendered for the template section while loading, so the empty
-                    // hint below never flashes up before the real list arrives.
                     if (!loading) {
                         if (templates.isEmpty()) {
                             LightText(

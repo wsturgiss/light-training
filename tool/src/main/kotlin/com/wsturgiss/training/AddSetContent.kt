@@ -10,11 +10,6 @@ private const val MAX_REPS = 300
 private const val WEIGHT_STEP = 5
 private const val MAX_WEIGHT_STEPS = 200 // 200 * 5 = 1000 (kg or lb)
 
-/**
- * Full-screen entry for a single set: weight on the left, reps on the right, each spun on a
- * wheel. Built on [NudgeWheelEntryContent], the generic multi-field layout also used by the
- * cardio duration editors.
- */
 @Composable
 fun AddSetContent(
     title: String,
@@ -23,18 +18,14 @@ fun AddSetContent(
     initialWeightText: String = "",
     onConfirm: (reps: Int, weightText: CharSequence) -> Unit,
     onBack: () -> Unit,
-    // Must change every time a new "add set" flow starts, even if this composable's call site
-    // stays mounted across sets, so the wheels below reset to the new set's initial values
-    // instead of keeping stale state from a previous one.
+    // Change per add-set flow so the wheels reset instead of keeping the last set's values.
     sessionKey: Any,
 ) {
     val weightFieldState = remember(sessionKey) { TextFieldState(initialWeightText) }
     val repsFieldState = remember(sessionKey) { TextFieldState(initialReps.toString()) }
     val weightLabel = "Weight (${weightUnit.displayName})"
 
-    // The wheel only lands on whole WEIGHT_STEP multiples -- a typed/prefilled decimal (e.g.
-    // "62.5") stays exactly as-is until the wheel itself is turned, which then snaps it to the
-    // nearest step.
+    // A prefilled off-step weight (e.g. 62.5) is kept until the wheel is turned.
     val weightWheelValue = ((weightFieldState.text.toString().toDoubleOrNull() ?: 0.0) / WEIGHT_STEP)
         .let { Math.round(it).toInt() }
         .coerceIn(0, MAX_WEIGHT_STEPS)

@@ -57,63 +57,35 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Which sub-screen of the Settings flow is currently shown. */
 sealed class SettingsMode {
-    /** Top-level menu: "Muscle Groups" / "Exercises". */
     data object Menu : SettingsMode()
 
-    /** List of muscle groups, with add/edit/delete. Since a muscle group
-     * only has a single property (its name), edit/delete happen directly
-     * from the list row (pencil to rename, trash to delete) instead of
-     * going through a separate detail screen. */
     data object MuscleGroupList : SettingsMode()
 
-    /** Text entry for a muscle group's name (add, or rename an existing
-     * group tapped from the list). */
     data object MuscleGroupName : SettingsMode()
 
-    /** List of exercises, with add/edit/delete. */
     data object ExerciseList : SettingsMode()
 
-    /** Text entry for an exercise's name (add only; new exercises still go
-     * straight through name -> primary -> secondary). */
     data object ExerciseName : SettingsMode()
 
-    /** Single-select: pick the exercise's primary muscle group (add flow). */
     data object ExercisePrimaryGroup : SettingsMode()
 
-    /** Multi-select: pick the exercise's secondary muscle group(s) (add flow). */
     data object ExerciseSecondaryGroups : SettingsMode()
 
-    /** Detail view for an existing exercise: name, primary, and secondary
-     * muscle groups, each individually editable via a pencil icon. */
     data object ExerciseDetail : SettingsMode()
 
-    /** Text entry for renaming an existing exercise from the detail view. */
     data object ExerciseDetailEditName : SettingsMode()
 
-    /** Single-select: change an existing exercise's primary muscle group
-     * from the detail view. */
     data object ExerciseDetailEditPrimaryGroup : SettingsMode()
 
-    /** Multi-select: change an existing exercise's secondary muscle groups
-     * from the detail view. */
     data object ExerciseDetailEditSecondaryGroups : SettingsMode()
 
-    /** Multi-select: change which extra data points (distance, pace, ...) a cardio
-     * exercise offers when logging it. Only reachable for exercises in the Cardio
-     * muscle group. */
     data object ExerciseDetailEditTrackedFields : SettingsMode()
 
-    /** List of user-defined interval schemes, with add/rename/configure/delete. */
     data object IntervalSchemeList : SettingsMode()
 
-    /** Text entry for a scheme's name (add, or rename an existing scheme
-     * tapped from the list). */
     data object IntervalSchemeName : SettingsMode()
 
-    /** Nudge-arrow entry for a scheme's work/rest/rounds (add, or tapping
-     * an existing scheme's row to edit its numbers). */
     data object IntervalSchemeConfigure : SettingsMode()
 }
 
@@ -204,8 +176,6 @@ class SettingsViewModel(
         }
     }
 
-    // --- Navigation between sub-screens ---
-
     fun goToMuscleGroups() {
         _uiState.value = _uiState.value.copy(mode = SettingsMode.MuscleGroupList)
     }
@@ -221,8 +191,6 @@ class SettingsViewModel(
     fun backToMenu() {
         _uiState.value = _uiState.value.copy(mode = SettingsMode.Menu)
     }
-
-    // --- Muscle groups ---
 
     fun startAddMuscleGroup() {
         _uiState.value = _uiState.value.copy(
@@ -253,9 +221,6 @@ class SettingsViewModel(
         _uiState.value = _uiState.value.copy(mode = SettingsMode.MuscleGroupList)
     }
 
-    /** Tapping the pencil on an existing muscle group opens the rename
-     * text field directly (no separate detail screen, since a muscle
-     * group only has a single editable property). */
     fun startEditMuscleGroup(group: MuscleGroup) {
         _uiState.value = _uiState.value.copy(
             mode = SettingsMode.MuscleGroupName,
@@ -264,8 +229,6 @@ class SettingsViewModel(
         )
     }
 
-    /** Tapping the trash icon on an existing muscle group deletes it
-     * directly from the list. */
     fun removeMuscleGroup(group: MuscleGroup) {
         val id = group.id
         val usedAsPrimary = _uiState.value.exercises.any { it.primaryMuscleGroupId == id }
@@ -291,8 +254,6 @@ class SettingsViewModel(
         }
     }
 
-    // --- Exercises ---
-
     fun startAddExercise() {
         _uiState.value = _uiState.value.copy(
             mode = SettingsMode.ExerciseName,
@@ -304,8 +265,6 @@ class SettingsViewModel(
         )
     }
 
-    /** Tapping an existing exercise now opens the detail view (not the
-     * name -> primary -> secondary add flow). */
     fun startEditExercise(exercise: Exercise) {
         _uiState.value = _uiState.value.copy(
             mode = SettingsMode.ExerciseDetail,
@@ -385,8 +344,6 @@ class SettingsViewModel(
         }
         _uiState.value = state.copy(mode = SettingsMode.ExerciseList)
     }
-
-    // --- Exercise detail (edit an existing exercise field-by-field) ---
 
     fun startEditExerciseDetailName() {
         _uiState.value = _uiState.value.copy(mode = SettingsMode.ExerciseDetailEditName)
@@ -530,8 +487,6 @@ class SettingsViewModel(
         _uiState.value = _uiState.value.copy(errorModal = null)
     }
 
-    // --- Interval schemes ---
-
     fun startAddIntervalScheme() {
         _uiState.value = _uiState.value.copy(
             mode = SettingsMode.IntervalSchemeName,
@@ -547,8 +502,7 @@ class SettingsViewModel(
         _uiState.value = _uiState.value.copy(mode = SettingsMode.IntervalSchemeList)
     }
 
-    /** New schemes go name -> configure -> saved. Renaming an existing scheme (via the
-     * list row's pencil icon) saves immediately and returns to the list. */
+    /** New schemes go on to configure; a rename saves straight away. */
     fun submitIntervalSchemeName(rawName: CharSequence) {
         val name = rawName.toString().trim()
         if (name.isEmpty()) {
@@ -573,7 +527,6 @@ class SettingsViewModel(
         }
     }
 
-    /** Tapping the pencil on an existing scheme opens the rename text field directly. */
     fun startEditIntervalSchemeName(scheme: IntervalScheme) {
         _uiState.value = _uiState.value.copy(
             mode = SettingsMode.IntervalSchemeName,
@@ -585,7 +538,6 @@ class SettingsViewModel(
         )
     }
 
-    /** Tapping a scheme's row body opens its work/rest/rounds for editing. */
     fun startConfigureIntervalScheme(scheme: IntervalScheme) {
         _uiState.value = _uiState.value.copy(
             mode = SettingsMode.IntervalSchemeConfigure,
@@ -1011,12 +963,6 @@ private fun ExerciseListContent(
     }
 }
 
-/**
- * Row archetype for an item whose only editable property is its label (e.g.
- * a muscle group's name): no separate detail screen, just a pencil icon to
- * edit the label directly and a trash icon to delete it, both trailing the
- * label in the row itself.
- */
 @Composable
 private fun SingleFieldEditableRow(
     label: String,
@@ -1347,8 +1293,6 @@ private fun IntervalSchemeListContent(
     }
 }
 
-/** A scheme's name and work/rest/rounds summary, with a pencil to rename it and a trash icon
- * to delete it; tapping the row body itself opens its numbers for editing. */
 @Composable
 private fun IntervalSchemeRow(
     scheme: IntervalScheme,

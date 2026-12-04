@@ -7,15 +7,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
-/**
- * Room-backed store for muscle groups, the exercise library, and logged
- * workout sessions. Replaces the previous in-memory
- * [MuscleGroupRepository]/[ExerciseRepository] singletons and
- * `SampleWorkoutData`.
- *
- * Every session write is mirrored to [exportStore] as a standalone file, which is what LightOS
- * actually backs up -- see [SessionExportStore] for why the database itself isn't.
- */
+/** Room-backed store. Every session write is also mirrored to [exportStore] for backups. */
 class TrainingRepository private constructor(
     database: TrainingDatabase,
     private val exportStore: SessionExportStore,
@@ -39,14 +31,7 @@ class TrainingRepository private constructor(
     val cardioSessions: Flow<List<CardioSession>> =
         cardioSessionDao.observeAll().map { entities -> entities.map { it.toModel() } }
 
-    /**
-     * Seeds the default muscle groups/exercises the first time the app runs. Once either
-     * table has any rows, this is a no-op forever after -- edits and deletions are left
-     * entirely to the user, including newly-added defaults from a later app update.
-     *
-     * Locked because screens call this concurrently on launch: without it two callers can both
-     * count zero rows and both insert the defaults, whose fixed ids then fail the second insert.
-     */
+    /** Seeds defaults into empty tables only. Locked: screens call it concurrently on launch. */
     suspend fun ensureSeeded() = seedLock.withLock {
         if (muscleGroupDao.count() == 0) {
             defaultMuscleGroups().forEach { muscleGroupDao.insert(it.toEntity()) }
@@ -60,17 +45,7 @@ class TrainingRepository private constructor(
         syncExports()
     }
 
-    /**
-     * Brings the exported files back in line with the database: writes anything missing or
-     * stale, and drops exports for sessions that no longer exist.
-     *
-     * This is what gets every pre-existing session into the backup -- the export files only
-     * start being written from the version that introduced them, so without a reconciliation
-     * pass a user's entire logged history would be invisible to backups. It also self-heals
-     * after a write that failed partway, so it's worth running on every launch rather than
-     * once behind a "migrated" flag. Sessions already up to date are skipped, so the cost is a
-     * directory listing plus a timestamp comparison per session.
-     */
+    /** Reconciles export files with the database, once per process. */
     suspend fun syncExports() = exportsSyncLock.withLock {
         if (exportsSynced) return@withLock
 
@@ -96,24 +71,19 @@ class TrainingRepository private constructor(
     @Volatile
     private var exportsSynced = false
 
-    /** Screens call [ensureSeeded] concurrently on launch; only the first should do the pass. */
     private val exportsSyncLock = Mutex()
 
-    /** Serialises [ensureSeeded]'s check-then-insert. */
     private val seedLock = Mutex()
 
     private suspend fun exerciseNamesFor(exerciseIds: List<String>): Map<String, String> =
         exerciseDao.getByIds(exerciseIds.distinct()).associate { it.id to it.name }
 
-    /** Falls back to the raw id so an export is never written with a blank exercise name. */
     private fun Map<String, String>.nameFor(exerciseId: String): String =
         this[exerciseId] ?: exerciseId
 
-    /** [exerciseId]'s current name, falling back to the id itself if it has been deleted. */
     suspend fun exerciseName(exerciseId: String): String =
         exerciseNamesFor(listOf(exerciseId)).nameFor(exerciseId)
 
-    /** Re-reads the persisted session so the export reflects what is actually in the database. */
     private suspend fun exportWorkout(id: String) {
         getSession(id)?.let { exportStore.writeWorkout(it) }
     }
@@ -123,8 +93,6 @@ class TrainingRepository private constructor(
         val names = exerciseNamesFor(listOf(session.exerciseId))
         exportStore.writeCardio(session, names.nameFor(session.exerciseId))
     }
-
-    // --- Muscle groups ---
 
     suspend fun addMuscleGroup(name: String): MuscleGroup {
         val group = MuscleGroup(id = UUID.randomUUID().toString(), name = name)
@@ -139,8 +107,6 @@ class TrainingRepository private constructor(
     suspend fun removeMuscleGroup(id: String) {
         muscleGroupDao.deleteById(id)
     }
-
-    // --- Exercises ---
 
     suspend fun addExercise(
         name: String,
@@ -159,9 +125,7 @@ class TrainingRepository private constructor(
         return exercise
     }
 
-    /** [trackedFields] has no default -- every caller must pass the exercise's current value
-     * explicitly, since this replaces the whole row and silently dropping it would erase a
-     * cardio exercise's tracked fields on the next unrelated edit (e.g. a rename). */
+    /** No default for [trackedFields]: this replaces the whole row, so a default would wipe them. */
     suspend fun updateExercise(
         id: String,
         name: String,
@@ -184,12 +148,8 @@ class TrainingRepository private constructor(
         exerciseDao.deleteById(id)
     }
 
-    /** Returns true if any logged weight-training session or cardio session references this
-     * exercise. */
     suspend fun isExerciseInUse(id: String): Boolean =
         sessionDao.countByExerciseId(id) > 0 || cardioSessionDao.countByExerciseId(id) > 0
-
-    // --- Interval schemes ---
 
     suspend fun addIntervalScheme(name: String, workSeconds: Int, restSeconds: Int, rounds: Int): IntervalScheme {
         val scheme = IntervalScheme(
@@ -219,13 +179,7 @@ class TrainingRepository private constructor(
         intervalPresetDao.deleteById(id)
     }
 
-    // --- Cardio sessions ---
-
-    /** Logs a completed cardio/interval result. [durationSeconds] may come from manual entry,
-     * the in-app timer, or a combination of the two -- resolved by the caller before this is
-     * called. [distanceKm]/[pace] are only meaningful when the exercise has those tracked fields
-     * configured, but are accepted as-is here. [distanceKm] is always kilometers -- callers
-     * convert from the user's display [DistanceUnit] before calling this. */
+    /** [distanceKm] is always kilometres; callers convert from the display unit. */
     suspend fun insertCardioSession(
         exerciseId: String,
         durationSeconds: Int,
@@ -253,8 +207,6 @@ class TrainingRepository private constructor(
     suspend fun getCardioSession(id: String): CardioSession? =
         cardioSessionDao.getById(id)?.toModel()
 
-    /** Replaces an already-persisted cardio session's duration/distance/pace (used when
-     * editing it after the fact). Id, exercise, and date are left as they were. */
     suspend fun updateCardioSession(
         id: String,
         durationSeconds: Int,
@@ -276,8 +228,6 @@ class TrainingRepository private constructor(
         exportStore.remove(id)
     }
 
-    // --- Workout sessions ---
-
     suspend fun listSessions(): List<WorkoutSession> {
         val rows = sessionDao.listSessionsWithExercises()
         return rows.map { resolveSession(it) }
@@ -294,29 +244,19 @@ class TrainingRepository private constructor(
         exportWorkout(session.id)
     }
 
-    /** Replaces an already-persisted session's exercises/sets (e.g. after editing it). Its
-     * completion is left as stored, whatever [session] carries. */
+    /** Leaves the stored completion alone, whatever [session] carries. */
     suspend fun updateSession(session: WorkoutSession) {
         val (sessionEntity, exercisesWithSets) = session.copy(updatedAt = now()).toEntities()
         sessionDao.replaceFullSession(sessionEntity, exercisesWithSets)
         exportWorkout(session.id)
     }
 
-    /** Marks a strength session finished ("Complete workout"). Counts as an edit, so the
-     * backup export picks up the completion. */
     suspend fun completeSession(id: String) {
         sessionDao.markCompleted(id, now())
         exportWorkout(id)
     }
 
-    /**
-     * Persists a new session dated [date] that duplicates [sourceId]'s exercises -- same
-     * exercises in the same order, each with the same sets (reps *and* weights) -- so it can be
-     * used as a template and then adjusted. Copied sets are always [SetStatus.SUGGESTED]
-     * (templates until the user accepts them); the source session's set statuses are not
-     * carried over. Returns the new session, or null if [sourceId] no longer exists. The copy
-     * is fully independent: editing either session afterwards leaves the other untouched.
-     */
+    /** Copies [sourceId]'s exercises and sets into a new session; every set starts SUGGESTED. */
     suspend fun copySession(sourceId: String, date: java.time.LocalDate = java.time.LocalDate.now()): WorkoutSession? {
         val source = getSession(sourceId) ?: return null
         val copy = source.copy(
@@ -324,7 +264,6 @@ class TrainingRepository private constructor(
             name = "Workout $date",
             date = date,
             createdAt = System.currentTimeMillis(),
-            // A fresh session: in progress.
             completedAt = null,
             exercises = source.exercises.map { exercise ->
                 exercise.copy(
@@ -338,7 +277,6 @@ class TrainingRepository private constructor(
         return copy
     }
 
-    /** Deletes a session and all its exercises and sets. */
     suspend fun deleteSession(id: String) {
         sessionDao.deleteSetsForSession(id)
         sessionDao.deleteExercisesForSession(id)
@@ -346,12 +284,6 @@ class TrainingRepository private constructor(
         exportStore.remove(id)
     }
 
-    /**
-     * Resolves a [WorkoutSessionWithExercises] into a [WorkoutSession] by
-     * fetching the referenced [ExerciseEntity]s and current muscle groups
-     * from the database, so name and muscle-group tagging always reflect the
-     * latest library definitions.
-     */
     private suspend fun resolveSession(row: WorkoutSessionWithExercises): WorkoutSession {
         val exerciseIds = row.exercises.map { it.exercise.exerciseId }.distinct()
         val exerciseMap = exerciseDao.getByIds(exerciseIds).associateBy { it.id }
@@ -403,7 +335,6 @@ class TrainingRepository private constructor(
         @Volatile
         private var instance: TrainingRepository? = null
 
-        /** Internal because [SessionExportStore] is: construct one via `trainingRepository()`. */
         internal fun getInstance(
             databaseProvider: () -> TrainingDatabase,
             exportStoreProvider: () -> SessionExportStore,

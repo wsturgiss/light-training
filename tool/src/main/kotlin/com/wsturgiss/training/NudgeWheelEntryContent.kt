@@ -24,9 +24,7 @@ import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 
-/** One field of a [NudgeWheelEntryContent]: a value spun on a [WheelNumberPicker]. [fieldState]
- * is the underlying storage the caller reads at confirm time -- [onWheelValueChange] should keep
- * it in sync (see [setIntField]). */
+/** [onWheelValueChange] should keep [fieldState] in sync; callers read it at confirm. */
 class NudgeFieldConfig(
     val label: String,
     val fieldState: TextFieldState,
@@ -34,47 +32,27 @@ class NudgeFieldConfig(
     val wheelValue: Int,
     val onWheelValueChange: (Int) -> Unit,
     val wheelFormat: (Int) -> String = { it.toString() },
-    /** True if spinning past either end of [wheelRange] should continue into the other end
-     * (e.g. minutes/seconds on a clock) instead of stopping. */
     val wheelWraps: Boolean = false,
-    /** False to block manual spinning, e.g. while [TimerControls] is running the wheel itself. */
     val wheelEnabled: Boolean = true,
 )
 
-/** Play/pause + reset controls shown on [NudgeWheelEntryContent]'s bottom bar, for a wheel that
- * doubles as a live-ticking timer (see [DurationNudgeEntryContent]). Play/pause sits bottom-left,
- * reset bottom-right -- reset is omitted while running, since resetting a running timer out from
- * under yourself is more likely a misclick than intentional. */
+/** Reset is hidden while running: resetting a running timer is more likely a misclick. */
 class TimerControls(
     val isRunning: Boolean,
     val onToggleRunning: () -> Unit,
     val onReset: () -> Unit,
 )
 
-/**
- * Full-screen entry for several related numeric values side by side (e.g. weight+reps for a
- * logged set, or hours+minutes+seconds for a duration), each spun on a [WheelNumberPicker] that
- * fills the available space. Shared by [AddSetContent] and the cardio duration editors so this
- * layout isn't duplicated per use.
- */
 @Composable
 fun NudgeWheelEntryContent(
     title: String,
     fields: List<NudgeFieldConfig>,
     onConfirm: () -> Unit,
     onBack: () -> Unit,
-    // Shows [fieldSeparator] between fields, e.g. ":" for hours/minutes/seconds duration entry,
-    // or "." for whole/tenths distance entry. Not appropriate for unrelated fields side by side
-    // (e.g. weight+reps).
     showFieldSeparators: Boolean = false,
     fieldSeparator: String = ":",
-    // One label centered under the whole row of wheels, instead of each field showing its own
-    // label under just its own wheel (e.g. "Distance" under a whole+tenths pair, where a
-    // per-field label would read as attached to the whole-number wheel alone). Mutually exclusive
-    // with per-field labels -- pass empty [NudgeFieldConfig.label]s when using this.
+    // Use instead of per-field labels (pass those empty).
     centeredLabel: String? = null,
-    // Adds play/pause (bottom-left) and reset (bottom-right, paused only) alongside the confirm
-    // button, for a wheel that doubles as a live timer.
     timerControls: TimerControls? = null,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -91,8 +69,7 @@ fun NudgeWheelEntryContent(
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 fields.forEachIndexed { index, field ->
                     if (index > 0 && showFieldSeparators) {
-                        // Mirrors NudgeFieldColumn's wheel-then-label structure so the colon
-                        // centers on the wheel itself, not on the wheel+label column as a whole.
+                        // Same structure as NudgeFieldColumn so the colon centres on the wheel.
                         Column(modifier = Modifier.fillMaxHeight()) {
                             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                 LightText(
@@ -186,16 +163,7 @@ private fun RowScope.NudgeFieldColumn(config: NudgeFieldConfig, showLabel: Boole
     }
 }
 
-/**
- * Hours+minutes+seconds duration entry, built on [NudgeWheelEntryContent]. Used by the cardio
- * logging and edit flows.
- *
- * A controlled component -- [seconds] flows in and [onSecondsChange] flows every change back out
- * immediately, rather than buffering edits until confirm -- so that when [timerControls] is
- * supplied, a running timer can drive the wheel (via the caller ticking [seconds] up once a
- * second) exactly the same way a manual spin does. [onDone] is the confirm/accept action; unlike
- * [onSecondsChange] it fires once, when the user is finished with this screen.
- */
+/** Controlled ([seconds] in, every change out) so a running timer drives it like a spin does. */
 @Composable
 fun DurationNudgeEntryContent(
     title: String,
@@ -208,9 +176,7 @@ fun DurationNudgeEntryContent(
     val hours = seconds / 3600
     val minutes = (seconds % 3600) / 60
     val secs = seconds % 60
-    // Field states exist only to satisfy NudgeFieldConfig's shape (shared with AddSetContent,
-    // which does read them back at confirm time) -- this component ignores them and reads/writes
-    // `seconds` directly instead, so the wheel can be driven externally (the running timer).
+    // Unused here (this reads/writes `seconds`); NudgeFieldConfig just requires them.
     val hoursFieldState = rememberTextFieldState(hours.toString())
     val minutesFieldState = rememberTextFieldState(minutes.toString())
     val secondsFieldState = rememberTextFieldState(secs.toString())
@@ -256,12 +222,7 @@ fun DurationNudgeEntryContent(
     )
 }
 
-/**
- * Whole+tenths distance entry (e.g. "10.5"), built on [NudgeWheelEntryContent]. Used by the
- * cardio logging and edit flows. [tenths] is the distance in the user's display unit, scaled by
- * 10 (e.g. 105 for "10.5") so it can be represented as an [Int] the same way [DurationNudgeEntryContent]
- * represents a duration as whole seconds.
- */
+/** [tenths] is the display-unit distance times 10 (105 = "10.5"). */
 @Composable
 fun DistanceNudgeEntryContent(
     title: String,
@@ -304,7 +265,6 @@ fun DistanceNudgeEntryContent(
     )
 }
 
-/** Overwrites an integer-valued [TextFieldState] with [value]. */
 fun setIntField(state: TextFieldState, value: Int) {
     state.edit {
         replace(0, length, value.toString())

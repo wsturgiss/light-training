@@ -25,33 +25,19 @@ import com.thelightphone.sdk.ui.LightText
 import com.thelightphone.sdk.ui.LightTextVariant
 import kotlin.math.abs
 
-// Rows visible at once within whatever space the caller gives the wheel (see BoxWithConstraints).
 private const val VISIBLE_ROWS = 3
 
-// Visual-only nudge (dp) of non-selected rows toward center; doesn't affect scroll/snap.
 private const val NEIGHBOR_NUDGE_DP = 10
 
-// Repeats a wrapping range into one long list, centered on the current value, so spinning past
-// either end continues into the next cycle instead of stopping. 401 cycles (~200 either way) is
-// far more than anyone will ever spin in one motion.
+// Wrapping wheels repeat the range this many times, centred on the value.
 private const val WRAP_CYCLE_COUNT = 401
 
-// Heading's font size as a fraction of Title's (see LightTheme.kt), for shrinking non-centered
-// rows via graphicsLayer scale instead of composing a second Text per row.
+// Heading size / Title size.
 private const val NEIGHBOR_SCALE = 38f / 115f
 
-// Fade for non-centered rows, standing in for LightText's `lighten` color swap.
 private const val NEIGHBOR_ALPHA = 0.55f
 
-/**
- * A vertical scroll wheel for picking a value out of [range]: drag or fling to spin it, and it
- * snaps to the nearest value, reporting the centered one once the scroll settles. Used as the
- * "incrementer" on [DualNudgeEntryContent]'s two fields instead of tap-only up/down arrows.
- *
- * When [wraps] is true (e.g. minutes/seconds on a duration), spinning past either end of
- * [range] continues into the other end instead of stopping -- going below the minimum lands on
- * the maximum, like a clock.
- */
+/** Snapping scroll wheel over [range]; [wraps] makes it loop like a clock. */
 @Composable
 fun WheelNumberPicker(
     value: Int,
@@ -83,10 +69,7 @@ fun WheelNumberPicker(
     )
     val flingBehavior = rememberSnapFlingBehavior(listState)
 
-    // Never read via `by` / in composition -- that would recompose this whole function on every
-    // selection change. Read only inside the graphicsLayer draw-phase lambdas below (which update
-    // on scroll with no recomposition/measure/layout) and inside the snapshotFlow that reports
-    // the selection outwards.
+    // Read only in draw lambdas and the snapshotFlow; reading it in composition recomposes per tick.
     val centeredIndexState = remember {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
@@ -98,17 +81,13 @@ fun WheelNumberPicker(
         }
     }
 
-    // Follow external `value` changes, but never fight an in-progress drag/fling.
     LaunchedEffect(value) {
         if (listState.isScrollInProgress) return@LaunchedEffect
         if (valueAt(listState.firstVisibleItemIndex) == value && listState.firstVisibleItemScrollOffset == 0) return@LaunchedEffect
         listState.scrollToItem(indexOfValueNear(value, anchorIndex = listState.firstVisibleItemIndex))
     }
 
-    // Report the centered value as it changes, rather than waiting for the scroll to stop:
-    // `isScrollInProgress` stays true for the whole fling *and* the snap animation that follows
-    // it, so a value that already looks centered wouldn't have been reported yet if the user
-    // confirms right away -- the caller would save the value from before the spin.
+    // Report while scrolling, not after: confirming mid-snap would otherwise save the old value.
     val currentValue by rememberUpdatedState(value)
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     LaunchedEffect(listState, cycleSize, range.first) {
@@ -127,8 +106,7 @@ fun WheelNumberPicker(
     ) {
         items(totalItems, key = { it }) { index ->
             val text = formatValue(valueAt(index))
-            // One Text per row, not two (Title + Heading), to halve text layout cost during a
-            // fling. Selection is a scale/fade/translate in one draw-only graphicsLayer lambda.
+            // One Text per row; selection styling is draw-only, for cheap flings.
             Box(
                 modifier = Modifier
                     .height(itemHeight)

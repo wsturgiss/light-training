@@ -12,44 +12,15 @@ import java.security.MessageDigest
 import java.time.Instant
 
 /**
- * A plain-files mirror of the logged session history, written into the tool's Tool Manager
- * shared directory so LightOS's backup system can copy it to the user's cloud storage.
- *
- * LightOS reads these files itself, through the tool's `LightFileProvider`: `ToolEntryPoint`
- * declares the directory as a Tool Manager leaf with `canBeBackedUp`, and the OS walks it by
- * modification time. Nothing in the tool runs at backup time.
- *
- * The database itself is deliberately *not* what gets backed up. LightOS asks a tool which of
- * its files changed inside a given time window and uploads them individually; a single
- * `training.db` would answer "all of it, every time", re-uploading the whole history on every
- * run, and would land in the user's Drive as an opaque blob. Light's stated goal is that a
- * backup is readable on arrival without the app that wrote it, so each session is exported as
- * its own small JSON file instead.
- *
- * Two properties make the window query work, and both are deliberate:
- *
- * - **Each file's modification time is set to its session's `updatedAt`**, not to the moment it
- *   was written. Re-exporting an unchanged session is therefore a no-op as far as the backup is
- *   concerned: the file stays in the window it already belongs to and is not uploaded twice.
- * - **Filenames are stable and unique per session.** Everything in one window is uploaded into
- *   a single remote directory, so two sessions must never share a name. The full session id is
- *   in the filename for that reason - an abbreviated one would collide roughly never, but
- *   "roughly never" silently loses a workout when it happens.
- *
- * Deleting a session deletes its local export but not anything already uploaded. That is the
- * intended behaviour of a backup: the cloud copy is an archive, not a mirror.
+ * One JSON file per session in the Tool Manager shared directory, which LightOS backups copy
+ * by modification time. Why files and not the database: tool/PERSISTENCE.md.
  */
 internal class SessionExportStore(
     private val root: File,
-    /**
-     * Where files are written before being moved into [root]. Must be on the same filesystem as
-     * [root], and should be outside the shared directory: LightOS can list [root] at any moment,
-     * and a half-written file there would be backed up as-is.
-     */
+    /** Same filesystem as [root] but outside it, so LightOS never sees a half-written file. */
     private val scratchDir: File = root,
 ) {
 
-    /** Writes [session]'s export, replacing any previous file for the same session. */
     fun writeWorkout(session: WorkoutSession) {
         val payload = WorkoutJson(
             id = session.id,
@@ -75,11 +46,6 @@ internal class SessionExportStore(
         )
     }
 
-    /**
-     * Writes [session]'s export. [exerciseName] is resolved by the caller and embedded directly,
-     * so the file stands on its own in cloud storage rather than referencing an exercise id the
-     * reader has no way to look up.
-     */
     fun writeCardio(session: CardioSession, exerciseName: String) {
         val payload = CardioJson(
             id = session.id,
@@ -100,46 +66,30 @@ internal class SessionExportStore(
         )
     }
 
-    /**
-     * True when [id]'s export is already on disk and already carries [updatedAt], i.e. writing
-     * it again would produce an identical file in an identical backup window. Used by the
-     * startup reconciliation pass to avoid rewriting the entire history on every launch.
-     *
-     * Compared exactly. A filesystem that stored modification times at coarser than
-     * millisecond resolution would make this always false, which costs a redundant rewrite per
-     * launch but never a wrong answer -- so there is no tolerance window to get subtly wrong.
-     */
+    /** Exact match on purpose: a coarse filesystem clock only costs a redundant rewrite. */
     fun isUpToDate(id: String, updatedAt: Long): Boolean =
         exportsFor(id).singleOrNull()?.lastModified() == updatedAt
 
-    /** Removes [id]'s export. Anything already backed up to the cloud is left alone. */
     fun remove(id: String) {
         exportsFor(id).forEach { it.delete() }
     }
 
-    /** Removes exports whose session id is not in [keepIds] (sessions deleted while away). */
     fun removeAllExcept(keepIds: Set<String>) {
         exportFiles()
             .filter { sessionIdOf(it) !in keepIds }
             .forEach { it.delete() }
     }
 
-    /**
-     * Files changed within `(lowerBound, upperBound]` - the half-open window LightOS asks for.
-     * Exclusive at the lower end so a file reported for one window is not reported again for
-     * the next.
-     */
+    /** `(lowerBound, upperBound]`, so a file is never reported for two windows. */
     fun filesModifiedIn(lowerBound: Long, upperBound: Long): List<File> =
         exportFiles()
             .filter { it.lastModified() > lowerBound && it.lastModified() <= upperBound }
             .sortedBy { it.name }
 
-    /** The oldest export's timestamp, used as the starting point the first time a backup runs. */
     fun earliestTimestamp(): Long? = exportFiles().minOfOrNull { it.lastModified() }
 
     fun allFiles(): List<File> = exportFiles().sortedBy { it.name }
 
-    /** Hex SHA-256 of [file]'s current contents, for the manifest LightOS writes per window. */
     fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
@@ -153,18 +103,13 @@ internal class SessionExportStore(
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xFF) }
     }
 
-    // Synchronized because every write of a session goes through the same scratch file name:
-    // two concurrent writers would both write it, the first would move it into place, and the
-    // second's rename would find nothing there.
+    // Concurrent writes of one session would share a scratch file name.
     @Synchronized
     private fun write(id: String, fileName: String, body: String, modifiedAt: Long) {
         root.mkdirs()
         scratchDir.mkdirs()
 
-        // Written to a scratch name and moved into place: a crash or a full disk partway
-        // through must not leave truncated JSON where a complete file was, because the backup
-        // would happily upload the truncated version. Scratch files are excluded from
-        // exportFiles() for the same reason.
+        // Write then rename, so a crash never leaves truncated JSON for the backup to upload.
         val scratch = File(scratchDir, "$fileName$SCRATCH_SUFFIX")
         val target = File(root, fileName)
         scratch.writeText(body)
@@ -173,13 +118,10 @@ internal class SessionExportStore(
             error("could not move $fileName into place in $root")
         }
 
-        // A session's date is editable, and the date is part of the filename, so an edit can
-        // leave the previous file behind under the old name. Prune after the new file is
-        // safely in place, never before.
+        // The date is in the filename and editable: drop the old name once the new one is in place.
         exportsFor(id).filter { it.name != fileName }.forEach { it.delete() }
 
-        // Best effort: if the filesystem refuses, the file keeps its real write time and gets
-        // backed up in the current window instead of its own. Backed up late beats not at all.
+        // Best effort; if refused, the file is just backed up in the current window.
         target.setLastModified(modifiedAt)
     }
 
@@ -199,24 +141,13 @@ internal class SessionExportStore(
         if (epochMillis <= 0) null else Instant.ofEpochMilli(epochMillis).toString()
 
     internal companion object {
-        /**
-         * Path of the exports under the Tool Manager shared directory. This is also the path
-         * `ToolEntryPoint` declares as backed up, so the two must stay in step.
-         */
+        /** Also declared as backed up in ToolEntryPoint. */
         const val SHARED_PATH = "sessions"
 
-        /** Where exports lived before backups went through Tool Manager; see [inSharedFiles]. */
         private const val LEGACY_DIRECTORY_NAME = "backup"
         private const val SCRATCH_DIRECTORY_NAME = "export-scratch"
 
-        /**
-         * The store as the tool uses it: exports in the Tool Manager shared directory, scratch
-         * files beside it in the private files dir.
-         *
-         * Also deletes the pre-Tool-Manager export directory. Exports are derived entirely
-         * from the database, and the startup reconciliation pass rewrites any that are missing
-         * with their original timestamps, so nothing is lost by not moving them.
-         */
+        /** Also deletes the old pre-Tool-Manager export folder; syncExports() rewrites exports. */
         fun inSharedFiles(filesDir: File): SessionExportStore {
             File(filesDir, LEGACY_DIRECTORY_NAME).deleteRecursively()
             return SessionExportStore(
@@ -230,11 +161,7 @@ internal class SessionExportStore(
         private const val FILE_SUFFIX = ".json"
         private const val SCRATCH_SUFFIX = ".partial"
 
-        /**
-         * Separates the parts of a filename. Deliberately not "-": session ids are UUIDs and
-         * dates are hyphenated, so a single hyphen leaves no way to tell where the id starts,
-         * and reading the id back out of a name is how [removeAllExcept] decides what to keep.
-         */
+        // Not "-": UUIDs and dates contain hyphens, and removeAllExcept parses the id back out.
         private const val PART_SEPARATOR = "__"
         private const val DIGEST_BUFFER_BYTES = 8 * 1024
         private const val SECONDS_PER_MINUTE = 60
@@ -246,7 +173,7 @@ internal class SessionExportStore(
             explicitNulls = false
         }
 
-        /** "41:30" / "1:05:02" -- so a human reading the file isn't converting seconds. */
+        /** "41:30" / "1:05:02". */
         fun formatDuration(totalSeconds: Int): String {
             val hours = totalSeconds / SECONDS_PER_HOUR
             val minutes = (totalSeconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE
@@ -297,8 +224,5 @@ private data class CardioJson(
     val pace: String? = null,
 )
 
-/**
- * Only sets the user actually recorded. SUGGESTED sets are templates copied from an earlier
- * workout and not yet done -- exporting them would put lifts in the backup that never happened.
- */
+/** SUGGESTED sets ("From last time") weren't done, so they aren't exported. */
 private fun LoggedWeightExercise.loggedSets() = sets.filter { it.status == SetStatus.LOGGED }
