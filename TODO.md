@@ -1,5 +1,18 @@
 # light-training
 
+## Library launch build 0.3.0 (8) (branch `release/library-launch`, 2026-12-04)
+- Tool ID `com.wsturgiss.training` (`thelightphone` ids are reserved for Light from light-sdk 0.3.0).
+  New ID = fresh install, so Room restarts at version 1 with no auto-migrations.
+- light-sdk 0.3.0 via `scripts/sync-light-sdk.sh v0.3.0` (merge commit; `sdk/` identical to the tag).
+- **Not in this build:** Coach webhook and Whoop heart rate. Removed cleanly; the code, WEBHOOK.md
+  and their plans are on `feat/hr-webhook` (3f22e41). Bringing them back needs Room 1 -> 2
+  auto-migration(s) for the delivery columns and `session_heart_rate`, plus INTERNET, CAMERA and
+  `cleartext-http` back in `lighttool.toml`.
+- Interval training rows hidden (`UiConstants.INTERVAL_TRAINING_ENABLED`). STU-49/50 weekly plan not included.
+- [x] Screenshots of 0.3.0 from the LP3 (2026-12-04): home, new-session, strength-start,
+      strength-session ("From last time"), settings in `docs/images/`. `cardio-session.png` and
+      `duration.png` are older shots, still accurate (those screens didn't change).
+
 ## First-launch crash: `ensureSeeded()` raced itself (branch `fix/seed-race`, 2026-10-11)
 - **Bug:** on a fresh install (or after Clear data) the tool crashed on first launch with
   `SQLiteConstraintException: UNIQUE constraint failed: muscle_groups.id`. `ensureSeeded()` is
@@ -30,15 +43,15 @@
 - [x] `TrainingRepository.copySession`: copied sets always land as SUGGESTED (templates).
 - [x] Manual add-set mid-workout creates LOGGED sets; editing a suggested set preserves SUGGESTED
       (no auto-promote); accept/confirm promotes SUGGESTED → LOGGED.
-- [x] Session overview UI: **Logged** section (full contrast) then **Suggested** (muted/faded);
+- [x] Session overview UI: **Logged** section (full contrast) then **From last time** (muted/faded);
       section headers hidden when empty; suggested rows have ACCEPT + TRASH; tap row opens wheel
       editor (no separate edit button).
 - [x] UX polish: mute label only (ACCEPT/TRASH full opacity); "Add set" → "Log set" when
-      Suggested present; continuous set numbering across Logged+Suggested; empty copy "No sets yet".
+      From last time sets are present; continuous set numbering across Logged+From last time; empty copy "No sets yet".
 - [x] Compiles clean (`./gradlew :tool:compileDebugKotlin`).
-- [ ] Manual on-device verification: copy previous workout → sets appear under Suggested (muted)
+- [ ] Manual on-device verification: copy previous workout → sets appear under From last time (muted)
       with accept+trash; accept moves set into Logged; edit a suggested set (tap row) and confirm
-      it stays Suggested; add a set mid-workout → appears under Logged; trash works in both
+      it stays From last time (status SUGGESTED); add a set mid-workout → appears under Logged; trash works in both
       sections; empty sections hide their headers; existing (pre-migration) sessions still show
       sets as Logged.
 
