@@ -1,5 +1,5 @@
 [tool]
-id = "com.thelightphone.training"
+id = "com.wsturgiss.training"
 label = "Training"
 versionCode = 7
 versionName = "0.2.4"

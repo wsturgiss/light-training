@@ -26,7 +26,7 @@ Everything the tool needs for that (`getToolManagerManifest()`, `ClientLeafNode.
 
 Third-party tools are skipped until the user switches them on under **Settings > Backups >
 Sources**. Once they are, each run lands in the cloud as
-`backup/com.thelightphone.training.lightfileprovider::sessions/<window end, UTC>/`, one folder
+`backup/com.wsturgiss.training.lightfileprovider::sessions/<window end, UTC>/`, one folder
 per day that has changes, next to a `_meta/` folder that marks windows complete.
 
 A Room database is the worst possible answer to that question. `training.db` changes whenever

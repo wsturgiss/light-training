@@ -69,9 +69,9 @@ Plan:
       with it, 0 of 5, and the defaults came out complete (12 muscle groups, 8 exercises,
       3 interval presets, no duplicates). Real data afterwards was restored byte-identical.
 - [ ] Merge `fix/seed-race` into `main`.
-- Phone data backups taken for the test (`adb exec-out run-as com.thelightphone.training tar cf - .`),
+- Phone data backups taken for the test (`adb exec-out run-as com.wsturgiss.training tar cf - .`),
   in `~/Projects/light-training-backups/`. To restore one:
-  `adb shell am force-stop com.thelightphone.training && adb shell pm clear com.thelightphone.training && adb exec-in run-as com.thelightphone.training tar xf - < <file>.tar`
+  `adb shell am force-stop com.wsturgiss.training && adb shell pm clear com.wsturgiss.training && adb exec-in run-as com.wsturgiss.training tar xf - < <file>.tar`
 - Related: light-web's `room3` branch builds from this checkout, so until this is merged keep
   `~/Projects/light-training` on `fix/seed-race`, or Training crashes in the browser again (see
   light-web's `docs/HANDOFF.md`, "Found in tools").
