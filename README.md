@@ -19,7 +19,9 @@ Tool ID `com.wsturgiss.training`.
 
 ## Privacy
 
-Everything stays on the phone. The tool has no network permission and sends nothing anywhere itself.
+Everything stays on the phone. The tool's own code makes no network requests and asks for no
+permissions. (The built APK still lists INTERNET, CAMERA and a few others, which come in through the
+Light SDK's libraries, such as its QR scanner and WorkManager. Training never uses them.)
 If you switch Training on under LightOS **Settings > Backups > Sources**, LightOS copies the per-session
 JSON files to wherever you configured LightOS backups (for example your own cloud storage or WebDAV server).
 That copy is made by LightOS, not by this tool. Details in [`tool/PERSISTENCE.md`](tool/PERSISTENCE.md).
