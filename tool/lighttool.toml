@@ -1,8 +1,8 @@
 [tool]
 id = "com.wsturgiss.training"
 label = "Training"
-versionCode = 7
-versionName = "0.2.4"
+versionCode = 8
+versionName = "0.3.0"
 permissions = []   # no network: nothing leaves the device from the tool itself
 capabilities = ["tool-manager-provider"]   # LightOS backup export of sessions/ (see tool/PERSISTENCE.md)
 orientation = "portrait"
