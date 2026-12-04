@@ -644,7 +644,7 @@ private fun SessionOverviewContent(
 
                                 if (suggestedSets.isNotEmpty()) {
                                     LightText(
-                                        text = "Last time",
+                                        text = "From last time",
                                         variant = LightTextVariant.Fine,
                                         lighten = true,
                                         modifier = Modifier.padding(
@@ -1033,7 +1033,7 @@ private fun SetRow(
             LightIcon(
                 icon = LightIcons.ACCEPT,
                 size = 2f,
-                contentDescription = "Accept last time's set",
+                contentDescription = "Accept set from last time",
                 modifier = Modifier
                     .padding(end = 8.dp)
                     .lightClickable(onClick = onConfirm),
