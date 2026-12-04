@@ -42,15 +42,15 @@
 - [x] `TrainingRepository.copySession`: copied sets always land as SUGGESTED (templates).
 - [x] Manual add-set mid-workout creates LOGGED sets; editing a suggested set preserves SUGGESTED
       (no auto-promote); accept/confirm promotes SUGGESTED → LOGGED.
-- [x] Session overview UI: **Logged** section (full contrast) then **Suggested** (muted/faded);
+- [x] Session overview UI: **Logged** section (full contrast) then **Last time** (muted/faded);
       section headers hidden when empty; suggested rows have ACCEPT + TRASH; tap row opens wheel
       editor (no separate edit button).
 - [x] UX polish: mute label only (ACCEPT/TRASH full opacity); "Add set" → "Log set" when
-      Suggested present; continuous set numbering across Logged+Suggested; empty copy "No sets yet".
+      Last time sets are present; continuous set numbering across Logged+Last time; empty copy "No sets yet".
 - [x] Compiles clean (`./gradlew :tool:compileDebugKotlin`).
-- [ ] Manual on-device verification: copy previous workout → sets appear under Suggested (muted)
+- [ ] Manual on-device verification: copy previous workout → sets appear under Last time (muted)
       with accept+trash; accept moves set into Logged; edit a suggested set (tap row) and confirm
-      it stays Suggested; add a set mid-workout → appears under Logged; trash works in both
+      it stays Last time (status SUGGESTED); add a set mid-workout → appears under Logged; trash works in both
       sections; empty sections hide their headers; existing (pre-migration) sessions still show
       sets as Logged.
 
