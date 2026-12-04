@@ -853,7 +853,9 @@ private fun MenuContent(
         Column(modifier = Modifier.weight(1f)) {
             SettingsMenuRow(title = "Muscle Groups", onClick = onMuscleGroups)
             SettingsMenuRow(title = "Exercises", onClick = onExercises)
-            SettingsMenuRow(title = "Interval Schemes", subtitle = "Coming soon", enabled = false, onClick = onIntervalSchemes)
+            if (UiConstants.INTERVAL_TRAINING_ENABLED) {
+                SettingsMenuRow(title = "Interval Schemes", onClick = onIntervalSchemes)
+            }
             SettingsMenuRow(
                 title = "Weight Unit",
                 value = state.weightUnit.displayName.uppercase(),

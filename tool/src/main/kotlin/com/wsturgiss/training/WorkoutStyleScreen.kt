@@ -81,13 +81,14 @@ class WorkoutStyleScreen(
                         subtitle = "Track one continuous effort by duration",
                         onClick = { goBack(WorkoutStyleChoice.CARDIO) },
                     )
-                    WorkoutStyleRow(
-                        icon = LightIcons.ALARM,
-                        title = "Interval Training",
-                        subtitle = "Coming soon",
-                        enabled = false,
-                        onClick = { goBack(WorkoutStyleChoice.INTERVAL) },
-                    )
+                    if (UiConstants.INTERVAL_TRAINING_ENABLED) {
+                        WorkoutStyleRow(
+                            icon = LightIcons.ALARM,
+                            title = "Interval Training",
+                            subtitle = "Timed rounds of work and rest",
+                            onClick = { goBack(WorkoutStyleChoice.INTERVAL) },
+                        )
+                    }
                 }
             }
         }
