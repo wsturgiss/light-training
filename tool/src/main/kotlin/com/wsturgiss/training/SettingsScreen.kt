@@ -50,7 +50,6 @@ import com.wsturgiss.training.model.WeightUnit
 import com.wsturgiss.training.model.distanceUnitFromStorage
 import com.wsturgiss.training.model.trainingRepository
 import com.wsturgiss.training.model.weightUnitFromStorage
-import com.wsturgiss.training.webhook.CoachWebhook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -138,7 +137,6 @@ data class SettingsUiState(
     val draftSchemeRestSeconds: Int = DEFAULT_SCHEME_REST_SEC,
     val draftSchemeRounds: Int = DEFAULT_SCHEME_ROUNDS,
     val errorModal: String? = null,
-    val coachWebhookActive: Boolean = false,
 ) {
     val isEditingMuscleGroup: Boolean get() = draftMuscleGroupId != null
     val isEditingScheme: Boolean get() = draftSchemeId != null
@@ -187,11 +185,6 @@ class SettingsViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             val unit = distanceUnitFromStorage(dataStore.data.first()[TrainingPreferences.DISTANCE_UNIT])
             _uiState.update { it.copy(distanceUnit = unit) }
-        }
-        viewModelScope.launch {
-            CoachWebhook.status(dataStore).collect { status ->
-                _uiState.update { it.copy(coachWebhookActive = status.config.isActive) }
-            }
         }
     }
 
@@ -697,13 +690,11 @@ class SettingsScreen(
                     SettingsMode.Menu -> MenuContent(
                         state = state,
                         onBack = { goBack(Unit) },
-                        onHeartRate = { navigateTo(screenFactory = { HeartRateSettingsScreen(it) }) },
                         onMuscleGroups = viewModel::goToMuscleGroups,
                         onExercises = viewModel::goToExercises,
                         onIntervalSchemes = viewModel::goToIntervalSchemes,
                         onToggleWeightUnit = viewModel::toggleWeightUnit,
                         onToggleDistanceUnit = viewModel::toggleDistanceUnit,
-                        onCoachWebhook = { navigateTo(screenFactory = { CoachWebhookScreen(it) }) },
                     )
 
                     SettingsMode.MuscleGroupList -> MuscleGroupListContent(
@@ -843,13 +834,11 @@ class SettingsScreen(
 private fun MenuContent(
     state: SettingsUiState,
     onBack: () -> Unit,
-    onHeartRate: () -> Unit,
     onMuscleGroups: () -> Unit,
     onExercises: () -> Unit,
     onIntervalSchemes: () -> Unit,
     onToggleWeightUnit: () -> Unit,
     onToggleDistanceUnit: () -> Unit,
-    onCoachWebhook: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         LightTopBar(
@@ -875,12 +864,6 @@ private fun MenuContent(
                 value = state.distanceUnit.displayName.uppercase(),
                 onClick = onToggleDistanceUnit,
             )
-            SettingsMenuRow(
-                title = "Coach Webhook",
-                value = if (state.coachWebhookActive) "ON" else "OFF",
-                onClick = onCoachWebhook,
-            )
-            SettingsMenuRow(title = "Heart Rate", subtitle = "Cardio sessions, Whoop via whoop-poc", onClick = onHeartRate)
         }
     }
 }

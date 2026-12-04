@@ -2,7 +2,6 @@ package com.wsturgiss.training.backup
 
 import com.thelightphone.toolmanager.LightFileProvider
 import com.wsturgiss.training.model.CardioSession
-import com.wsturgiss.training.model.SessionHeartRate
 import com.wsturgiss.training.model.LoggedWeightExercise
 import com.wsturgiss.training.model.SetStatus
 import com.wsturgiss.training.model.WorkoutSession
@@ -81,15 +80,7 @@ internal class SessionExportStore(
      * so the file stands on its own in cloud storage rather than referencing an exercise id the
      * reader has no way to look up.
      */
-    /** [modifiedAt] is the session's version: its `updatedAt`, or its heart rate's last change if
-     * that is later (see TrainingRepository.sessionVersion), so a heart-rate change moves the file
-     * into the next backup window. */
-    fun writeCardio(
-        session: CardioSession,
-        exerciseName: String,
-        heartRate: SessionHeartRate? = null,
-        modifiedAt: Long = session.updatedAt,
-    ) {
+    fun writeCardio(session: CardioSession, exerciseName: String) {
         val payload = CardioJson(
             id = session.id,
             exercise = exerciseName,
@@ -100,13 +91,12 @@ internal class SessionExportStore(
             duration = formatDuration(session.durationSeconds),
             distanceKm = session.distanceKm,
             pace = session.pace,
-            heartRate = heartRate?.toJson(),
         )
         write(
             id = session.id,
             fileName = fileNameFor(KIND_CARDIO, session.date.toString(), session.id),
             body = json.encodeToString(payload),
-            modifiedAt = modifiedAt,
+            modifiedAt = session.updatedAt,
         )
     }
 
@@ -305,46 +295,7 @@ private data class CardioJson(
     val duration: String,
     val distanceKm: Double? = null,
     val pace: String? = null,
-    val heartRate: HeartRateJson? = null,
 )
-
-/** A session's heart rate. `none: true` when the user said it has none, or (with `source`, `start`
- * and `end`) when the source recorded nothing during it; otherwise the summary, with `matched`
- * "auto" or "manual". */
-@Serializable
-private data class HeartRateJson(
-    val none: Boolean = false,
-    val source: String? = null,
-    val sourceId: String? = null,
-    val start: String? = null,
-    val end: String? = null,
-    val avgBpm: Int? = null,
-    val maxBpm: Int? = null,
-    val zoneSeconds: Map<String, Int>? = null,
-    val matched: String? = null,
-    val peak5sBpm: Int? = null,
-)
-
-private fun SessionHeartRate.toJson(): HeartRateJson = when (this) {
-    SessionHeartRate.Declined -> HeartRateJson(none = true)
-    is SessionHeartRate.NoData -> HeartRateJson(
-        none = true,
-        source = source,
-        start = Instant.ofEpochSecond(startUnix).toString(),
-        end = Instant.ofEpochSecond(endUnix).toString(),
-    )
-    is SessionHeartRate.Attached -> HeartRateJson(
-        source = summary.source,
-        sourceId = summary.sourceId,
-        start = Instant.ofEpochSecond(summary.startUnix).toString(),
-        end = Instant.ofEpochSecond(summary.endUnix).toString(),
-        avgBpm = summary.avgBpm,
-        maxBpm = summary.maxBpm,
-        zoneSeconds = summary.zoneSeconds.toSortedMap(),
-        matched = if (auto) "auto" else "manual",
-        peak5sBpm = summary.peak5sBpm,
-    )
-}
 
 /**
  * Only sets the user actually recorded. SUGGESTED sets are templates copied from an earlier

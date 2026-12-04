@@ -37,11 +37,6 @@ internal data class WorkoutSessionEntity(
     @ColumnInfo(name = "updated_at", defaultValue = "0") val updatedAt: Long = 0,
     /** Epoch millis the user tapped "Complete workout"; null while the session is in progress. */
     @ColumnInfo(name = "completed_at") val completedAt: Long? = null,
-    /** Epoch millis of the last successful coach-webhook delivery; null if never sent. */
-    @ColumnInfo(name = "last_sent_at") val lastSentAt: Long? = null,
-    /** The [updatedAt] that last successful delivery carried. The session has unsent edits
-     * whenever this differs from [updatedAt] -- see CoachWebhookTrigger. */
-    @ColumnInfo(name = "sent_updated_at") val sentUpdatedAt: Long? = null,
 )
 
 @Entity(tableName = "logged_exercises")
@@ -103,47 +98,6 @@ internal data class CardioSessionEntity(
     /** Epoch millis the session was logged as finished. Cardio is only ever saved once it's
      * done, so this is set on insert; null for rows from before the column existed. */
     @ColumnInfo(name = "completed_at") val completedAt: Long? = null,
-    /** See [WorkoutSessionEntity.lastSentAt]. */
-    @ColumnInfo(name = "last_sent_at") val lastSentAt: Long? = null,
-    /** See [WorkoutSessionEntity.sentUpdatedAt]. */
-    @ColumnInfo(name = "sent_updated_at") val sentUpdatedAt: Long? = null,
-)
-
-/** The columns the coach webhook needs to decide whether a session is due to be sent. */
-internal data class DeliveryStateRow(
-    val id: String,
-    @ColumnInfo(name = "updated_at") val updatedAt: Long,
-    @ColumnInfo(name = "completed_at") val completedAt: Long?,
-    @ColumnInfo(name = "sent_updated_at") val sentUpdatedAt: Long?,
-    @ColumnInfo(name = "last_sent_at") val lastSentAt: Long?,
-    /** session_heart_rate.updated_at; always null for strength sessions. */
-    @ColumnInfo(name = "heart_rate_updated_at") val heartRateUpdatedAt: Long?,
-)
-
-/**
- * A session's heart rate, keyed by the session's id. Only cardio sessions get one today; the
- * key is any session id (workout and cardio ids are UUIDs and never collide). [status] is AUTO
- * or MANUAL for an attached summary (the remaining columns are then set), NO_DATA when the
- * source covered the session but recorded nothing (source, start and end set), or DECLINED when
- * the user said the session has none. See [SessionHeartRate].
- *
- * [updatedAt] is when the row last changed. The coach webhook treats it as an edit of the
- * session, so a change here re-sends the session (see CoachWebhookTrigger).
- */
-@Entity(tableName = "session_heart_rate")
-internal data class SessionHeartRateEntity(
-    @PrimaryKey @ColumnInfo(name = "session_id") val sessionId: String,
-    val status: String,
-    val source: String?,
-    @ColumnInfo(name = "source_id") val sourceId: String?,
-    @ColumnInfo(name = "start_unix") val startUnix: Long?,
-    @ColumnInfo(name = "end_unix") val endUnix: Long?,
-    @ColumnInfo(name = "avg_bpm") val avgBpm: Int?,
-    @ColumnInfo(name = "max_bpm") val maxBpm: Int?,
-    /** Seconds per zone, "Z0=0,Z1=180,..." (see encodeZoneSeconds). */
-    @ColumnInfo(name = "zone_seconds") val zoneSeconds: String?,
-    @ColumnInfo(name = "updated_at") val updatedAt: Long,
-    @ColumnInfo(name = "peak_5s_bpm") val peak5sBpm: Int? = null,
 )
 
 internal data class WorkoutSessionWithExercises(

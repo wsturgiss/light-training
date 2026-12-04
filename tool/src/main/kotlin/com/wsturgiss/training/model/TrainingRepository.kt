@@ -1,11 +1,6 @@
 package com.wsturgiss.training.model
 
 import com.wsturgiss.training.backup.SessionExportStore
-import com.wsturgiss.training.heartrate.HeartRateStore
-import com.wsturgiss.training.heartrate.SessionWindow
-import com.wsturgiss.training.heartrate.cardioWindow
-import com.wsturgiss.training.webhook.DeliveryState
-import com.wsturgiss.training.webhook.SessionKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -25,13 +20,12 @@ class TrainingRepository private constructor(
     database: TrainingDatabase,
     private val exportStore: SessionExportStore,
     private val now: () -> Long = { System.currentTimeMillis() },
-) : HeartRateStore {
+) {
     private val muscleGroupDao = database.muscleGroupDao()
     private val exerciseDao = database.exerciseDao()
     private val sessionDao = database.workoutSessionDao()
     private val intervalPresetDao = database.intervalPresetDao()
     private val cardioSessionDao = database.cardioSessionDao()
-    private val heartRateDao = database.sessionHeartRateDao()
 
     val muscleGroups: Flow<List<MuscleGroup>> =
         muscleGroupDao.observeAll().map { entities -> entities.map { it.toModel() } }
@@ -80,8 +74,6 @@ class TrainingRepository private constructor(
     suspend fun syncExports() = exportsSyncLock.withLock {
         if (exportsSynced) return@withLock
 
-        val heartRateRows = heartRateDao.getAll().associateBy { it.sessionId }
-        val heartRates = heartRateRows.mapValues { it.value.toModel() }
         val workouts = listSessions()
         workouts.forEach { session ->
             if (!exportStore.isUpToDate(session.id, session.updatedAt)) {
@@ -92,9 +84,8 @@ class TrainingRepository private constructor(
         val cardio = cardioSessionDao.getAll().map { it.toModel() }
         val names = exerciseNamesFor(cardio.map { it.exerciseId })
         cardio.forEach { session ->
-            val version = sessionVersion(session.updatedAt, heartRateRows[session.id]?.updatedAt)
-            if (!exportStore.isUpToDate(session.id, version)) {
-                exportStore.writeCardio(session, names.nameFor(session.exerciseId), heartRates[session.id], version)
+            if (!exportStore.isUpToDate(session.id, session.updatedAt)) {
+                exportStore.writeCardio(session, names.nameFor(session.exerciseId))
             }
         }
 
@@ -130,13 +121,7 @@ class TrainingRepository private constructor(
     private suspend fun exportCardio(id: String) {
         val session = cardioSessionDao.getById(id)?.toModel() ?: return
         val names = exerciseNamesFor(listOf(session.exerciseId))
-        val heartRateRow = heartRateDao.get(id)
-        exportStore.writeCardio(
-            session,
-            names.nameFor(session.exerciseId),
-            heartRateRow?.toModel(),
-            sessionVersion(session.updatedAt, heartRateRow?.updatedAt),
-        )
+        exportStore.writeCardio(session, names.nameFor(session.exerciseId))
     }
 
     // --- Muscle groups ---
@@ -288,7 +273,6 @@ class TrainingRepository private constructor(
 
     suspend fun deleteCardioSession(id: String) {
         cardioSessionDao.deleteById(id)
-        heartRateDao.delete(id)
         exportStore.remove(id)
     }
 
@@ -311,7 +295,7 @@ class TrainingRepository private constructor(
     }
 
     /** Replaces an already-persisted session's exercises/sets (e.g. after editing it). Its
-     * completion and webhook delivery state are left as stored, whatever [session] carries. */
+     * completion is left as stored, whatever [session] carries. */
     suspend fun updateSession(session: WorkoutSession) {
         val (sessionEntity, exercisesWithSets) = session.copy(updatedAt = now()).toEntities()
         sessionDao.replaceFullSession(sessionEntity, exercisesWithSets)
@@ -319,29 +303,10 @@ class TrainingRepository private constructor(
     }
 
     /** Marks a strength session finished ("Complete workout"). Counts as an edit, so the
-     * completion itself is something the coach webhook hasn't seen yet. */
+     * backup export picks up the completion. */
     suspend fun completeSession(id: String) {
         sessionDao.markCompleted(id, now())
         exportWorkout(id)
-    }
-
-    // --- Coach webhook delivery state ---
-
-    /** Every session of either kind edited at or after [since]. */
-    internal suspend fun deliveryStates(since: Long): List<DeliveryState> =
-        sessionDao.deliveryStates(since).map { it.toDeliveryState(SessionKind.WEIGHTS) } +
-            cardioSessionDao.deliveryStates(since).map { it.toDeliveryState(SessionKind.CARDIO) }
-
-    /**
-     * Records that the receiver accepted [id] as it stood at [sentEditedAt]. Deliberately not an
-     * edit: `updated_at` is untouched, so this neither re-triggers a send nor moves the
-     * session's backup window.
-     */
-    internal suspend fun markDelivered(kind: SessionKind, id: String, sentAt: Long, sentEditedAt: Long) {
-        when (kind) {
-            SessionKind.WEIGHTS -> sessionDao.markSent(id, sentAt, sentEditedAt)
-            SessionKind.CARDIO -> cardioSessionDao.markSent(id, sentAt, sentEditedAt)
-        }
     }
 
     /**
@@ -359,9 +324,8 @@ class TrainingRepository private constructor(
             name = "Workout $date",
             date = date,
             createdAt = System.currentTimeMillis(),
-            // A fresh session: in progress, and nothing about it has been sent anywhere.
+            // A fresh session: in progress.
             completedAt = null,
-            lastSentAt = null,
             exercises = source.exercises.map { exercise ->
                 exercise.copy(
                     sets = exercise.sets.map { set ->
@@ -382,48 +346,6 @@ class TrainingRepository private constructor(
         exportStore.remove(id)
     }
 
-    // --- Heart rate ---
-
-    /** The session's heart rate, or null if none has been attached or declined yet. */
-    suspend fun heartRate(sessionId: String): SessionHeartRate? = heartRateDao.get(sessionId)?.toModel()
-
-    /** The session's heart rate and when it last changed (its row's `updated_at`), or null. */
-    suspend fun heartRateWithTime(sessionId: String): Pair<SessionHeartRate, Long>? =
-        heartRateDao.get(sessionId)?.let { row -> row.toModel()?.let { it to row.updatedAt } }
-
-    /**
-     * Attaches heart rate to a cardio session or records that it has none, and re-exports the
-     * session. The session row itself is left alone: the heart-rate row's `updated_at` is what
-     * moves the session's version (see [sessionVersion]), for both the backup export and the
-     * coach webhook. Heart rate is for cardio sessions only: a no-op for any other id.
-     */
-    suspend fun setHeartRate(sessionId: String, value: SessionHeartRate) {
-        if (cardioSessionDao.getById(sessionId) == null) return
-        heartRateDao.upsert(value.toEntity(sessionId, now()))
-        exportCardio(sessionId)
-    }
-
-    /** The cardio session's window for matching (see cardioWindow), or null. */
-    suspend fun sessionWindow(sessionId: String): SessionWindow? =
-        cardioSessionDao.getById(sessionId)?.toModel()?.let { cardioWindow(it) }
-
-    /** Cardio sessions only. */
-    override suspend fun unmatchedWindows(): List<SessionWindow> {
-        val decided = heartRateDao.getAll().map { it.sessionId }.toSet()
-        return cardioSessionDao.getAll()
-            .filter { it.id !in decided }
-            .mapNotNull { cardioWindow(it.toModel()) }
-    }
-
-    /** [HeartRateSummary.sourceId]s already attached to some session, for [source]. */
-    suspend fun claimedSourceIds(source: String): Set<String> =
-        heartRateDao.getAll().filter { it.source == source && it.status != HEART_RATE_DECLINED }
-            .mapNotNull { it.sourceId }.toSet()
-
-    override suspend fun recordHeartRate(sessionId: String, value: SessionHeartRate) {
-        setHeartRate(sessionId, value)
-    }
-
     /**
      * Resolves a [WorkoutSessionWithExercises] into a [WorkoutSession] by
      * fetching the referenced [ExerciseEntity]s and current muscle groups
@@ -442,7 +364,6 @@ class TrainingRepository private constructor(
             createdAt = row.session.createdAt,
             updatedAt = row.session.updatedAt,
             completedAt = row.session.completedAt,
-            lastSentAt = row.session.lastSentAt,
             exercises = row.exercises
                 .sortedBy { it.exercise.orderIndex }
                 .map { exerciseWithSets ->
@@ -549,7 +470,6 @@ private fun CardioSessionEntity.toModel(): CardioSession = CardioSession(
     createdAt = createdAt,
     updatedAt = updatedAt,
     completedAt = completedAt,
-    lastSentAt = lastSentAt,
 )
 
 private fun CardioSession.toEntity(): CardioSessionEntity = CardioSessionEntity(
@@ -562,7 +482,6 @@ private fun CardioSession.toEntity(): CardioSessionEntity = CardioSessionEntity(
     createdAt = createdAt,
     updatedAt = updatedAt,
     completedAt = completedAt,
-    lastSentAt = lastSentAt,
 )
 
 private fun WorkoutSession.toEntities(): Pair<WorkoutSessionEntity, List<Pair<LoggedWeightExerciseEntity, List<WeightSetEntity>>>> {
@@ -573,7 +492,6 @@ private fun WorkoutSession.toEntities(): Pair<WorkoutSessionEntity, List<Pair<Lo
         createdAt = createdAt,
         updatedAt = updatedAt,
         completedAt = completedAt,
-        lastSentAt = lastSentAt,
     )
     val exercisesWithSets = exercises.mapIndexed { exerciseIndex, exercise ->
         val exerciseEntity = LoggedWeightExerciseEntity(
@@ -643,69 +561,6 @@ private fun defaultIntervalSchemes(): List<IntervalScheme> = listOf(
 )
 
 
-/**
- * A session's version: the later of its own last edit and its heart rate's last change.
- * The backup export's modification time and the coach webhook's `lastEditedAt` both use it.
- */
-internal fun sessionVersion(sessionUpdatedAt: Long, heartRateUpdatedAt: Long?): Long =
-    maxOf(sessionUpdatedAt, heartRateUpdatedAt ?: Long.MIN_VALUE)
-
-private fun DeliveryStateRow.toDeliveryState(kind: SessionKind): DeliveryState = DeliveryState(
-    sessionId = id,
-    kind = kind,
-    lastEditedAt = sessionVersion(updatedAt, heartRateUpdatedAt),
-    sessionEditedAt = updatedAt,
-    completedAt = completedAt,
-    sentEditedAt = sentUpdatedAt,
-    lastSentAt = lastSentAt,
-)
-
 private fun setStatusFromStorage(raw: String): SetStatus =
     SetStatus.entries.firstOrNull { it.name == raw } ?: SetStatus.LOGGED
 
-private const val HEART_RATE_AUTO = "AUTO"
-private const val HEART_RATE_MANUAL = "MANUAL"
-private const val HEART_RATE_DECLINED = "DECLINED"
-private const val HEART_RATE_NO_DATA = "NO_DATA"
-
-private fun SessionHeartRateEntity.toModel(): SessionHeartRate? = when (status) {
-    HEART_RATE_DECLINED -> SessionHeartRate.Declined
-    HEART_RATE_NO_DATA -> if (source == null || startUnix == null || endUnix == null) {
-        null
-    } else {
-        SessionHeartRate.NoData(source, startUnix, endUnix)
-    }
-    HEART_RATE_AUTO, HEART_RATE_MANUAL -> {
-        if (source == null || startUnix == null || endUnix == null || avgBpm == null || maxBpm == null) {
-            null
-        } else {
-            SessionHeartRate.Attached(
-                HeartRateSummary(source, sourceId, startUnix, endUnix, avgBpm, maxBpm, decodeZoneSeconds(zoneSeconds), peak5sBpm),
-                auto = status == HEART_RATE_AUTO,
-            )
-        }
-    }
-    else -> null
-}
-
-private fun SessionHeartRate.toEntity(sessionId: String, updatedAt: Long): SessionHeartRateEntity = when (this) {
-    SessionHeartRate.Declined -> SessionHeartRateEntity(
-        sessionId, HEART_RATE_DECLINED, null, null, null, null, null, null, null, updatedAt,
-    )
-    is SessionHeartRate.NoData -> SessionHeartRateEntity(
-        sessionId, HEART_RATE_NO_DATA, source, null, startUnix, endUnix, null, null, null, updatedAt,
-    )
-    is SessionHeartRate.Attached -> SessionHeartRateEntity(
-        sessionId = sessionId,
-        status = if (auto) HEART_RATE_AUTO else HEART_RATE_MANUAL,
-        source = summary.source,
-        sourceId = summary.sourceId,
-        startUnix = summary.startUnix,
-        endUnix = summary.endUnix,
-        avgBpm = summary.avgBpm,
-        maxBpm = summary.maxBpm,
-        zoneSeconds = encodeZoneSeconds(summary.zoneSeconds),
-        updatedAt = updatedAt,
-        peak5sBpm = summary.peak5sBpm,
-    )
-}

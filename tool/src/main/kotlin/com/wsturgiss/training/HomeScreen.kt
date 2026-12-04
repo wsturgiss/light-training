@@ -36,13 +36,8 @@ import com.wsturgiss.training.model.DistanceUnit
 import com.wsturgiss.training.model.TrainingPreferences
 import com.wsturgiss.training.model.TrainingRepository
 import com.wsturgiss.training.model.WorkoutSession
-import com.wsturgiss.training.heartrate.AutoMatchOutcome
-import com.wsturgiss.training.heartrate.HeartRateAutoMatch
-import com.wsturgiss.training.heartrate.LastRun
 import com.wsturgiss.training.model.distanceUnitFromStorage
-import com.wsturgiss.training.model.heartRateConfigFrom
 import com.wsturgiss.training.model.trainingRepository
-import com.wsturgiss.training.webhook.CoachWebhook
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,9 +73,6 @@ sealed interface LoggedActivity {
 class HomeScreenViewModel(
     private val dataStore: DataStore<Preferences>,
     private val repository: TrainingRepository,
-    syncWebhookSchedule: suspend () -> Unit,
-    /** Asks the coach webhook to send what's due (see CoachWebhook.requestSend). */
-    private val requestWebhookSend: suspend () -> Unit = {},
 ) : LightViewModel<Unit>() {
 
     val activities = MutableStateFlow<List<LoggedActivity>>(emptyList())
@@ -88,9 +80,6 @@ class HomeScreenViewModel(
 
     init {
         reloadSessions()
-        // Once per launch: (re)schedule the coach webhook's sweep and flush anything pending,
-        // e.g. a send that was still backing off when the app was killed.
-        viewModelScope.launch(Dispatchers.IO) { syncWebhookSchedule() }
         viewModelScope.launch(Dispatchers.IO) {
             distanceUnit.value = distanceUnitFromStorage(dataStore.data.first()[TrainingPreferences.DISTANCE_UNIT])
         }
@@ -123,19 +112,7 @@ class HomeScreenViewModel(
         return repository.copySession(sourceId)?.id ?: createAndInsertNewSession()
     }
 
-    /** Reads heart rate for cardio sessions still waiting for it when the source is reachable;
-     * silent otherwise (off home Wi-Fi it simply tries again on a later show). Throttled by
-     * [LastRun.process]. Anything it records goes to the coach webhook as an update. */
-    private fun autoMatchHeartRate() {
-        viewModelScope.launch(Dispatchers.IO) {
-            val config = heartRateConfigFrom(dataStore.data.first())
-            val outcome = HeartRateAutoMatch(repository).runIfDue(config, LastRun.process)
-            if (outcome is AutoMatchOutcome.Done && outcome.attached + outcome.noData > 0) requestWebhookSend()
-        }
-    }
-
     private fun reloadSessions() {
-        autoMatchHeartRate()
         viewModelScope.launch(Dispatchers.IO) {
             repository.ensureSeeded()
             val weightSessions = repository.listSessions().map { LoggedActivity.Weight(it) }
@@ -157,13 +134,7 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeSc
     override val viewModelClass: Class<HomeScreenViewModel>
         get() = HomeScreenViewModel::class.java
 
-    override fun createViewModel(): HomeScreenViewModel =
-        HomeScreenViewModel(
-            lightContext.dataStore,
-            repository,
-            syncWebhookSchedule = { CoachWebhook.syncSchedule(lightContext) },
-            requestWebhookSend = { CoachWebhook.requestSend(lightContext) },
-        )
+    override fun createViewModel(): HomeScreenViewModel = HomeScreenViewModel(lightContext.dataStore, repository)
 
     @Composable
     override fun Content() {

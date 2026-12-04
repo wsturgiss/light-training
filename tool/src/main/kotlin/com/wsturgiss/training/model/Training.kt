@@ -122,9 +122,6 @@ data class WorkoutSession(
     /** When the user tapped "Complete workout", in epoch millis; null while in progress.
      * Read-only here: set through [TrainingRepository.completeSession]. */
     val completedAt: Long? = null,
-    /** When the coach webhook last accepted this session, in epoch millis; null if never.
-     * Read-only here: written by the webhook job. */
-    val lastSentAt: Long? = null,
 ) {
     val isCompleted: Boolean
         get() = completedAt != null
@@ -159,6 +156,4 @@ data class CardioSession(
     /** When the session was logged as finished, in epoch millis -- set on insert, since cardio
      * is only saved once it's done. Null for sessions logged before this existed. */
     val completedAt: Long? = null,
-    /** See [WorkoutSession.lastSentAt]. */
-    val lastSentAt: Long? = null,
 )

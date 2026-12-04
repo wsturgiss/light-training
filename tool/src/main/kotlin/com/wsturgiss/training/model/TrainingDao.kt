@@ -3,7 +3,6 @@ package com.wsturgiss.training.model
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
@@ -92,25 +91,12 @@ internal interface CardioSessionDao {
     @Query("SELECT COUNT(*) FROM cardio_sessions WHERE exercise_id = :exerciseId")
     suspend fun countByExerciseId(exerciseId: String): Int
 
-    /** Edits the logged result in place, so the webhook's delivery columns are left alone. */
+    /** Edits the logged result in place, leaving id, exercise, date and completion alone. */
     @Query(
         "UPDATE cardio_sessions SET duration_seconds = :durationSeconds, distance_km = :distanceKm, " +
             "pace = :pace, updated_at = :updatedAt WHERE id = :id",
     )
     suspend fun updateResult(id: String, durationSeconds: Int, distanceKm: Double?, pace: String?, updatedAt: Long)
-
-    /** Sessions edited, or sent, at or after [since], with their heart rate's last change. A
-     * heart-rate change alone doesn't bring in a session that hasn't been sent since [since]. */
-    @Query(
-        "SELECT c.id, c.updated_at, c.completed_at, c.sent_updated_at, c.last_sent_at, " +
-            "h.updated_at AS heart_rate_updated_at " +
-            "FROM cardio_sessions c LEFT JOIN session_heart_rate h ON h.session_id = c.id " +
-            "WHERE c.updated_at >= :since OR c.last_sent_at >= :since",
-    )
-    suspend fun deliveryStates(since: Long): List<DeliveryStateRow>
-
-    @Query("UPDATE cardio_sessions SET last_sent_at = :sentAt, sent_updated_at = :sentUpdatedAt WHERE id = :id")
-    suspend fun markSent(id: String, sentAt: Long, sentUpdatedAt: Long)
 }
 
 @Dao
@@ -151,22 +137,13 @@ internal interface WorkoutSessionDao {
     @Query("UPDATE workout_sessions SET name = :name, date = :date, updated_at = :updatedAt WHERE id = :id")
     suspend fun updateSessionDetails(id: String, name: String, date: String, updatedAt: Long): Int
 
-    /** Stamps [completedAt] as both the completion and the latest edit, so the change counts
-     * as unsent. A session that is already complete keeps its original completion time. */
+    /** Stamps [completedAt] as both the completion and the latest edit, so the backup export
+     * picks it up. A session that is already complete keeps its original completion time. */
     @Query(
         "UPDATE workout_sessions SET completed_at = COALESCE(completed_at, :completedAt), " +
             "updated_at = :completedAt WHERE id = :id",
     )
     suspend fun markCompleted(id: String, completedAt: Long)
-
-    @Query(
-        "SELECT id, updated_at, completed_at, sent_updated_at, last_sent_at, NULL AS heart_rate_updated_at " +
-            "FROM workout_sessions WHERE updated_at >= :since",
-    )
-    suspend fun deliveryStates(since: Long): List<DeliveryStateRow>
-
-    @Query("UPDATE workout_sessions SET last_sent_at = :sentAt, sent_updated_at = :sentUpdatedAt WHERE id = :id")
-    suspend fun markSent(id: String, sentAt: Long, sentUpdatedAt: Long)
 
     /** Inserts a full session graph (session row, its logged exercises, and their sets)
      * in a single transaction. */
@@ -183,9 +160,9 @@ internal interface WorkoutSessionDao {
      * Replaces an existing session's exercises and sets (used when editing a session).
      *
      * The session row itself is updated in place rather than deleted and re-inserted, because
-     * the caller's copy of the session may be stale in its completion and webhook delivery
-     * columns -- the webhook job writes those in the background. A session deleted in the
-     * meantime stays deleted instead of being resurrected by a late edit.
+     * the caller's copy of the session may be stale in its completion column ("Complete
+     * workout" writes it separately). A session deleted in the meantime stays deleted instead
+     * of being resurrected by a late edit.
      */
     @Transaction
     suspend fun replaceFullSession(
@@ -209,17 +186,3 @@ internal interface WorkoutSessionDao {
     }
 }
 
-@Dao
-internal interface SessionHeartRateDao {
-    @Query("SELECT * FROM session_heart_rate WHERE session_id = :sessionId")
-    suspend fun get(sessionId: String): SessionHeartRateEntity?
-
-    @Query("SELECT * FROM session_heart_rate")
-    suspend fun getAll(): List<SessionHeartRateEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(row: SessionHeartRateEntity)
-
-    @Query("DELETE FROM session_heart_rate WHERE session_id = :sessionId")
-    suspend fun delete(sessionId: String)
-}

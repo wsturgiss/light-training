@@ -1,6 +1,5 @@
 package com.wsturgiss.training.model
 
-import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.RoomDatabase
 
@@ -13,19 +12,17 @@ import androidx.room.RoomDatabase
         WeightSetEntity::class,
         IntervalPresetEntity::class,
         CardioSessionEntity::class,
-        SessionHeartRateEntity::class,
     ],
-    version = 13,
-    // 11 -> 12: completed_at, last_sent_at and sent_updated_at on both session tables, for the
-    // coach webhook. All nullable with no default, so existing rows read as "in progress, never
-    // sent" -- the webhook's activeSince cutoff is what stops it sending old history.
-    // 12 -> 13: the session_heart_rate table (one heart rate summary per session).
-    autoMigrations = [AutoMigration(from = 11, to = 12), AutoMigration(from = 12, to = 13)],
+    // Version 1 of com.wsturgiss.training. The tool ID changed for the 0.3.0 library release,
+    // so every install starts with an empty database; there is nothing to migrate from. (The
+    // com.thelightphone.training builds were on Room 13, with the coach webhook and heart rate
+    // tables; that history is on feat/hr-webhook.)
+    version = 1,
     // Writes a JSON snapshot of this schema to src/main/assets/schemas/ on every build (see
     // room.schemaLocation in build.gradle.kts). Commit it with every version bump.
     //
     // Schema changes must use Room auto-migrations, declared here as
-    //   autoMigrations = [..., AutoMigration(from = 13, to = 14, spec = ...)]
+    //   autoMigrations = [AutoMigration(from = 1, to = 2, spec = ...)]
     // Hand-written Migration objects are not an option: they have to be passed to the database
     // builder, and the SDK's buildDatabase() does not accept them
     // (https://github.com/lightphone/light-sdk/issues/227). Arbitrary SQL can still run in an
@@ -43,5 +40,4 @@ abstract class TrainingDatabase : RoomDatabase() {
     internal abstract fun workoutSessionDao(): WorkoutSessionDao
     internal abstract fun intervalPresetDao(): IntervalPresetDao
     internal abstract fun cardioSessionDao(): CardioSessionDao
-    internal abstract fun sessionHeartRateDao(): SessionHeartRateDao
 }

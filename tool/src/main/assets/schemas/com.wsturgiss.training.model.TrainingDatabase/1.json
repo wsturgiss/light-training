@@ -1,8 +1,8 @@
 {
   "formatVersion": 1,
   "database": {
-    "version": 13,
-    "identityHash": "de2ad8ba1045b7461e2e51b0e35a19a6",
+    "version": 1,
+    "identityHash": "fd62bbcd3e03616a764411611797e1fc",
     "entities": [
       {
         "tableName": "muscle_groups",
@@ -73,7 +73,7 @@
       },
       {
         "tableName": "workout_sessions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `date` TEXT NOT NULL, `created_at` INTEGER NOT NULL DEFAULT 0, `updated_at` INTEGER NOT NULL DEFAULT 0, `completed_at` INTEGER, `last_sent_at` INTEGER, `sent_updated_at` INTEGER, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `date` TEXT NOT NULL, `created_at` INTEGER NOT NULL DEFAULT 0, `updated_at` INTEGER NOT NULL DEFAULT 0, `completed_at` INTEGER, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -110,16 +110,6 @@
           {
             "fieldPath": "completedAt",
             "columnName": "completed_at",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "lastSentAt",
-            "columnName": "last_sent_at",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "sentUpdatedAt",
-            "columnName": "sent_updated_at",
             "affinity": "INTEGER"
           }
         ],
@@ -258,7 +248,7 @@
       },
       {
         "tableName": "cardio_sessions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `exercise_id` TEXT NOT NULL, `date` TEXT NOT NULL, `duration_seconds` INTEGER NOT NULL, `distance_km` REAL, `pace` TEXT, `created_at` INTEGER NOT NULL DEFAULT 0, `updated_at` INTEGER NOT NULL DEFAULT 0, `completed_at` INTEGER, `last_sent_at` INTEGER, `sent_updated_at` INTEGER, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `exercise_id` TEXT NOT NULL, `date` TEXT NOT NULL, `duration_seconds` INTEGER NOT NULL, `distance_km` REAL, `pace` TEXT, `created_at` INTEGER NOT NULL DEFAULT 0, `updated_at` INTEGER NOT NULL DEFAULT 0, `completed_at` INTEGER, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -312,16 +302,6 @@
             "fieldPath": "completedAt",
             "columnName": "completed_at",
             "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "lastSentAt",
-            "columnName": "last_sent_at",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "sentUpdatedAt",
-            "columnName": "sent_updated_at",
-            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -330,81 +310,11 @@
             "id"
           ]
         }
-      },
-      {
-        "tableName": "session_heart_rate",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`session_id` TEXT NOT NULL, `status` TEXT NOT NULL, `source` TEXT, `source_id` TEXT, `start_unix` INTEGER, `end_unix` INTEGER, `avg_bpm` INTEGER, `max_bpm` INTEGER, `zone_seconds` TEXT, `updated_at` INTEGER NOT NULL, `peak_5s_bpm` INTEGER, PRIMARY KEY(`session_id`))",
-        "fields": [
-          {
-            "fieldPath": "sessionId",
-            "columnName": "session_id",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "status",
-            "columnName": "status",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "source",
-            "columnName": "source",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "sourceId",
-            "columnName": "source_id",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "startUnix",
-            "columnName": "start_unix",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "endUnix",
-            "columnName": "end_unix",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "avgBpm",
-            "columnName": "avg_bpm",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "maxBpm",
-            "columnName": "max_bpm",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "zoneSeconds",
-            "columnName": "zone_seconds",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "updatedAt",
-            "columnName": "updated_at",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "peak5sBpm",
-            "columnName": "peak_5s_bpm",
-            "affinity": "INTEGER"
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "session_id"
-          ]
-        }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'de2ad8ba1045b7461e2e51b0e35a19a6')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'fd62bbcd3e03616a764411611797e1fc')"
     ]
   }
 }

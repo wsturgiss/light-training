@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
-import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.LightText
@@ -33,12 +32,9 @@ import com.wsturgiss.training.model.CardioSession
 import com.wsturgiss.training.model.DistanceUnit
 import com.wsturgiss.training.model.TrackedField
 import com.wsturgiss.training.model.TrainingPreferences
-import com.wsturgiss.training.model.SessionHeartRate
 import com.wsturgiss.training.model.TrainingRepository
 import com.wsturgiss.training.model.distanceUnitFromStorage
-import com.wsturgiss.training.model.heartRateConfigFrom
 import com.wsturgiss.training.model.trainingRepository
-import com.wsturgiss.training.webhook.CoachWebhook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -71,8 +67,6 @@ data class CardioSessionDetailUiState(
     val distanceUnit: DistanceUnit = DistanceUnit.KM,
     val draftDurationSeconds: Int? = null,
     val draftDistanceTenths: Int? = null,
-    val heartRate: SessionHeartRate? = null,
-    val heartRateConfigured: Boolean = false,
 ) {
     val draftPace: String?
         get() {
@@ -109,21 +103,6 @@ class CardioSessionDetailViewModel(
                     loading = false,
                 )
             }
-        }
-        reloadHeartRate()
-    }
-
-    /** Back from HeartRateScreen (or anywhere): the heart rate may have changed. */
-    override fun onScreenShow(screen: SimpleLightScreen<Unit>) {
-        super.onScreenShow(screen)
-        reloadHeartRate()
-    }
-
-    private fun reloadHeartRate() {
-        viewModelScope.launch(Dispatchers.IO) {
-            val heartRate = repository.heartRate(sessionId)
-            val configured = heartRateConfigFrom(dataStore.data.first()) != null
-            _uiState.update { it.copy(heartRate = heartRate, heartRateConfigured = configured) }
         }
     }
 
@@ -243,12 +222,7 @@ class CardioSessionDetailScreen(
                             onEditDuration = { viewModel.startEditField(CardioEditField.DURATION) },
                             onEditDistance = { viewModel.startEditField(CardioEditField.DISTANCE) },
                             onBack = viewModel::cancelEdit,
-                            onSave = {
-                                viewModel.viewModelScope.launch {
-                                    viewModel.saveEdit()
-                                    CoachWebhook.requestSend(lightContext)
-                                }
-                            },
+                            onSave = { viewModel.viewModelScope.launch { viewModel.saveEdit() } },
                         )
                     } else if (fieldBeingEdited == CardioEditField.DURATION) {
                         DurationNudgeEntryContent(
@@ -273,7 +247,6 @@ class CardioSessionDetailScreen(
                     state = state,
                     onBack = { goBack(Unit) },
                     onManage = viewModel::startManage,
-                    onOpenHeartRate = { navigateTo(screenFactory = { HeartRateScreen(it, sessionId) }) },
                 )
             }
         }
@@ -285,7 +258,6 @@ private fun CardioSessionOverviewContent(
     state: CardioSessionDetailUiState,
     onBack: () -> Unit,
     onManage: () -> Unit,
-    onOpenHeartRate: () -> Unit,
 ) {
     val session = state.session
 
@@ -334,7 +306,6 @@ private fun CardioSessionOverviewContent(
                         )
                     }
                     session.pace?.let { DetailRow(label = "Pace", value = it) }
-                    HeartRateRow(state.heartRate, state.heartRateConfigured, onOpenHeartRate)
                 }
             }
         }

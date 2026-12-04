@@ -1,8 +1,6 @@
 package com.wsturgiss.training.backup
 
 import com.wsturgiss.training.model.CardioSession
-import com.wsturgiss.training.model.HeartRateSummary
-import com.wsturgiss.training.model.SessionHeartRate
 import com.wsturgiss.training.model.LoggedWeightExercise
 import com.wsturgiss.training.model.MuscleGroup
 import com.wsturgiss.training.model.WeightSet
@@ -102,64 +100,6 @@ class SessionExportStoreTest {
         assertEquals("1:05:02", body.string("duration"))
         assertEquals("3902", body["durationSeconds"]?.jsonPrimitive?.content)
         assertEquals("6:12", body.string("pace"))
-    }
-
-    @Test
-    fun `an attached heart rate is exported with its source and stats`() {
-        val summary = HeartRateSummary("whoop-poc", "2026-11-13-0733", 1_794_573_180, 1_794_573_780, 140, 156,
-            mapOf("Z2" to 360, "Z1" to 180))
-        store.writeCardio(cardio(id = SESSION_ID), exerciseName = "Running", heartRate = SessionHeartRate.Attached(summary, auto = true))
-
-        val hr = Json.parseToJsonElement(store.allFiles().single().readText()).jsonObject["heartRate"]!!.jsonObject
-        assertEquals("whoop-poc", hr.string("source"))
-        assertEquals("2026-11-13-0733", hr.string("sourceId"))
-        assertEquals("2026-11-13T12:33:00Z", hr.string("start"))
-        assertEquals("140", hr["avgBpm"]?.jsonPrimitive?.content)
-        assertEquals("156", hr["maxBpm"]?.jsonPrimitive?.content)
-        assertEquals("auto", hr.string("matched"))
-        assertEquals(listOf("Z1", "Z2"), hr["zoneSeconds"]!!.jsonObject.keys.toList())
-    }
-
-    @Test
-    fun `a declined heart rate is exported as none, and no heart rate as nothing`() {
-        store.writeCardio(cardio(id = SESSION_ID), exerciseName = "Running", heartRate = SessionHeartRate.Declined)
-        val declined = Json.parseToJsonElement(store.allFiles().single().readText()).jsonObject["heartRate"]!!.jsonObject
-        assertEquals("true", declined["none"]?.jsonPrimitive?.content)
-
-        store.writeCardio(cardio(id = SESSION_ID), exerciseName = "Running")
-        assertFalse("heartRate" in Json.parseToJsonElement(store.allFiles().single().readText()).jsonObject)
-    }
-
-    @Test
-    fun `no data is exported as none with its source and span, and the 5-second peak is exported`() {
-        store.writeCardio(
-            cardio(id = SESSION_ID), exerciseName = "Running",
-            heartRate = SessionHeartRate.NoData("whoop-poc", 1_794_573_180, 1_794_573_780),
-        )
-        val none = Json.parseToJsonElement(store.allFiles().single().readText()).jsonObject["heartRate"]!!.jsonObject
-        assertEquals("true", none["none"]?.jsonPrimitive?.content)
-        assertEquals("whoop-poc", none.string("source"))
-        assertEquals("2026-11-13T12:33:00Z", none.string("start"))
-
-        val summary = HeartRateSummary("whoop-poc", null, 1_794_573_180, 1_794_573_780, 140, 156, emptyMap(), peak5sBpm = 168)
-        store.writeCardio(cardio(id = SESSION_ID), exerciseName = "Running", heartRate = SessionHeartRate.Attached(summary, auto = true))
-        val hr = Json.parseToJsonElement(store.allFiles().single().readText()).jsonObject["heartRate"]!!.jsonObject
-        assertEquals("168", hr["peak5sBpm"]?.jsonPrimitive?.content)
-    }
-
-    @Test
-    fun `a cardio export written at a later version moves into a later backup window`() {
-        val session = cardio(id = SESSION_ID)
-        val later = session.updatedAt + 3_600_000
-        store.writeCardio(session, exerciseName = "Running", modifiedAt = later)
-        assertTrue(store.isUpToDate(SESSION_ID, later))
-        assertFalse(store.isUpToDate(SESSION_ID, session.updatedAt))
-    }
-
-    @Test
-    fun `workout exports carry no heart rate`() {
-        store.writeWorkout(workout(id = SESSION_ID))
-        assertFalse("heartRate" in Json.parseToJsonElement(store.allFiles().single().readText()).jsonObject)
     }
 
     /** `loggedAt`/`updatedAt` are omitted rather than exported as "1970-01-01T00:00:00Z". */
