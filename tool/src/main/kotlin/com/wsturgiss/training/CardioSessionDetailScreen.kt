@@ -64,6 +64,13 @@ data class CardioSessionDetailUiState(
     val draftDurationSeconds: Int? = null,
     val draftDistanceTenths: Int? = null,
 ) {
+    val displayPace: String?
+        get() {
+            val current = session ?: return null
+            if (current.pace == null) return null
+            return formatPaceFromKm(current.durationSeconds, current.distanceKm, distanceUnit) ?: current.pace
+        }
+
     val draftPace: String?
         get() {
             val duration = draftDurationSeconds ?: return null
@@ -301,7 +308,7 @@ private fun CardioSessionOverviewContent(
                             value = "${formatDistance(state.distanceUnit.fromKm(it))} ${state.distanceUnit.displayName}",
                         )
                     }
-                    session.pace?.let { DetailRow(label = "Pace", value = it) }
+                    state.displayPace?.let { DetailRow(label = "Pace", value = it) }
                 }
             }
         }

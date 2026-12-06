@@ -1,5 +1,7 @@
 package com.wsturgiss.training
 
+import com.wsturgiss.training.model.DistanceUnit
+
 /** `mm:ss`, or `h:mm:ss` from an hour. */
 fun formatDuration(totalSeconds: Int): String {
     val hours = totalSeconds / 3600
@@ -22,6 +24,12 @@ fun formatPace(totalSeconds: Int, distanceInUnit: Double, unitLabel: String): St
     val minutes = secondsPerUnit / 60
     val seconds = secondsPerUnit % 60
     return "%d:%02d / %s".format(minutes, seconds, unitLabel)
+}
+
+/** `mm:ss / <unit>` from a distance stored in km. Null for missing or non-positive distance. */
+fun formatPaceFromKm(totalSeconds: Int, distanceKm: Double?, distanceUnit: DistanceUnit): String? {
+    val km = distanceKm ?: return null
+    return formatPace(totalSeconds, distanceUnit.fromKm(km), distanceUnit.displayName)
 }
 
 private fun Double.roundToLong(): Long = kotlin.math.round(this).toLong()
