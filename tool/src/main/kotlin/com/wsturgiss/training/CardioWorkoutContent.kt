@@ -48,6 +48,75 @@ private enum class CardioMode { SELECT_EXERCISE, LOG }
 
 private enum class LogField { DURATION, DISTANCE }
 
+internal data class CardioDurationState(
+    val durationSeconds: Int? = null,
+    val isTimerRunning: Boolean = false,
+    val timerStartRealtimeMillis: Long = 0L,
+    val timerBaseSecondsAtStart: Int = 0,
+    val pickerBaselineSeconds: Int? = null,
+) {
+    val hasValidDuration: Boolean get() = (durationSeconds ?: 0) > 0
+    val canSave: Boolean get() = !isTimerRunning && hasValidDuration
+
+    /** Uses elapsedRealtime, not tick counting: ticks stall while the screen sleeps. */
+    fun syncFromWallClock(nowMillis: Long): CardioDurationState {
+        if (!isTimerRunning) return this
+        val elapsedSeconds = ((nowMillis - timerStartRealtimeMillis).coerceAtLeast(0L) / 1000L).toInt()
+        return copy(durationSeconds = timerBaseSecondsAtStart + elapsedSeconds)
+    }
+
+    fun openPicker(nowMillis: Long): CardioDurationState {
+        val synced = syncFromWallClock(nowMillis)
+        return synced.copy(pickerBaselineSeconds = synced.durationSeconds?.takeIf { it > 0 })
+    }
+
+    fun setWheelSeconds(seconds: Int): CardioDurationState {
+        if (isTimerRunning) return this
+        return copy(durationSeconds = seconds.coerceAtLeast(0))
+    }
+
+    fun toggleRunning(nowMillis: Long): CardioDurationState = if (isTimerRunning) {
+        val synced = syncFromWallClock(nowMillis)
+        val pausedDuration = synced.durationSeconds?.takeIf { it > 0 }
+        synced.copy(
+            isTimerRunning = false,
+            durationSeconds = pausedDuration,
+            pickerBaselineSeconds = pausedDuration,
+        )
+    } else {
+        val base = (durationSeconds ?: 0).coerceAtLeast(0)
+        copy(
+            isTimerRunning = true,
+            durationSeconds = base,
+            timerBaseSecondsAtStart = base,
+            timerStartRealtimeMillis = nowMillis,
+        )
+    }
+
+    /** Leaves [pickerBaselineSeconds] unchanged so Cancel reverts an accidental reset. */
+    fun resetTimer(nowMillis: Long): CardioDurationState = copy(
+        durationSeconds = 0,
+        timerBaseSecondsAtStart = 0,
+        timerStartRealtimeMillis = nowMillis,
+    )
+
+    fun confirmPicker(nowMillis: Long): CardioDurationState {
+        val synced = syncFromWallClock(nowMillis)
+        val committed = synced.durationSeconds?.takeIf { it > 0 }
+        return synced.copy(
+            isTimerRunning = false,
+            durationSeconds = committed,
+            pickerBaselineSeconds = committed,
+        )
+    }
+
+    fun cancelPicker(nowMillis: Long): CardioDurationState = if (isTimerRunning) {
+        syncFromWallClock(nowMillis)
+    } else {
+        copy(durationSeconds = pickerBaselineSeconds?.takeIf { it > 0 })
+    }
+}
+
 /** The timer runs on the duration wheel itself: running it is setting the duration. */
 class CardioWorkoutScreen(
     sealedActivity: SealedLightActivity,
@@ -56,16 +125,10 @@ class CardioWorkoutScreen(
     private val repository = lightContext.trainingRepository()
 
     // On the screen, not in `remember`, so willShow() can resync it after sleep.
-    private var isTimerRunning by mutableStateOf(false)
-    private var durationSeconds by mutableStateOf<Int?>(null)
-    private var timerStartRealtimeMillis by mutableStateOf(0L)
-    private var timerBaseSecondsAtStart by mutableStateOf(0)
+    private var durationState by mutableStateOf(CardioDurationState())
 
-    /** Uses elapsedRealtime, not tick counting: ticks stall while the screen sleeps. */
     private fun syncDurationFromWallClock() {
-        if (!isTimerRunning) return
-        val elapsedSeconds = (SystemClock.elapsedRealtime() - timerStartRealtimeMillis) / 1000
-        durationSeconds = timerBaseSecondsAtStart + elapsedSeconds.toInt()
+        durationState = durationState.syncFromWallClock(SystemClock.elapsedRealtime())
     }
 
     override fun willShow() {
@@ -95,12 +158,8 @@ class CardioWorkoutScreen(
             )
         }
 
-        LaunchedEffect(isTimerRunning) {
-            if (isTimerRunning) {
-                timerStartRealtimeMillis = SystemClock.elapsedRealtime()
-                timerBaseSecondsAtStart = durationSeconds ?: 0
-            }
-            while (isTimerRunning) {
+        LaunchedEffect(durationState.isTimerRunning) {
+            while (durationState.isTimerRunning) {
                 delay(1000)
                 syncDurationFromWallClock()
             }
@@ -108,8 +167,8 @@ class CardioWorkoutScreen(
 
         fun saveAndFinish() {
             val exercise = selectedExercise ?: return
-            val duration = durationSeconds ?: return
-            if (isSaving) return
+            val duration = durationState.durationSeconds?.takeIf { it > 0 } ?: return
+            if (durationState.isTimerRunning || isSaving) return
             isSaving = true
             coroutineScope.launch {
                 withContext(Dispatchers.IO) {
@@ -144,45 +203,57 @@ class CardioWorkoutScreen(
                             LogResultsContent(
                                 exerciseName = selectedExercise?.name ?: "Cardio",
                                 trackedFields = selectedExercise?.trackedFields.orEmpty(),
-                                durationSeconds = durationSeconds,
+                                durationSeconds = durationState.durationSeconds,
                                 distanceTenths = distanceTenths,
                                 distanceUnit = distanceUnit,
-                                isTimerRunning = isTimerRunning,
-                                canSave = durationSeconds != null && !isSaving,
-                                onEditDuration = { editingField = LogField.DURATION },
+                                isTimerRunning = durationState.isTimerRunning,
+                                canSave = durationState.canSave && !isSaving,
+                                isSaving = isSaving,
+                                onEditDuration = {
+                                    durationState = durationState.openPicker(SystemClock.elapsedRealtime())
+                                    editingField = LogField.DURATION
+                                },
                                 onEditDistance = { editingField = LogField.DISTANCE },
                                 onBack = { goBack(Unit) },
                                 onSave = {
-                                    if (isTimerRunning) {
-                                        errorMessage = "Pause the timer before saving."
-                                    } else {
-                                        saveAndFinish()
+                                    when {
+                                        durationState.isTimerRunning -> errorMessage = "Pause the timer before saving."
+                                        !durationState.hasValidDuration -> errorMessage = "Set a duration before saving."
+                                        else -> saveAndFinish()
                                     }
                                 },
                             )
                         } else if (fieldBeingEdited == LogField.DURATION) {
                             DurationNudgeEntryContent(
                                 title = "Duration",
-                                seconds = durationSeconds ?: 0,
-                                onSecondsChange = { durationSeconds = it },
-                                onDone = { editingField = null },
-                                onBack = { editingField = null },
+                                seconds = durationState.durationSeconds ?: 0,
+                                onSecondsChange = { durationState = durationState.setWheelSeconds(it) },
+                                onDone = {
+                                    durationState = durationState.confirmPicker(SystemClock.elapsedRealtime())
+                                    editingField = null
+                                },
+                                onBack = {
+                                    durationState = durationState.cancelPicker(SystemClock.elapsedRealtime())
+                                    editingField = null
+                                },
                                 timerControls = TimerControls(
-                                    isRunning = isTimerRunning,
-                                    onToggleRunning = { isTimerRunning = !isTimerRunning },
+                                    isRunning = durationState.isTimerRunning,
+                                    onToggleRunning = {
+                                        durationState = durationState.toggleRunning(SystemClock.elapsedRealtime())
+                                    },
                                     onReset = {
-                                        durationSeconds = 0
-                                        timerBaseSecondsAtStart = 0
-                                        timerStartRealtimeMillis = SystemClock.elapsedRealtime()
+                                        durationState = durationState.resetTimer(SystemClock.elapsedRealtime())
                                     },
                                 ),
                             )
                         } else {
                             DistanceNudgeEntryContent(
                                 title = "Distance (${distanceUnit.displayName})",
-                                tenths = distanceTenths ?: 0,
-                                onTenthsChange = { distanceTenths = it },
-                                onDone = { editingField = null },
+                                initialTenths = distanceTenths,
+                                onConfirm = {
+                                    distanceTenths = it
+                                    editingField = null
+                                },
                                 onBack = { editingField = null },
                             )
                         }
@@ -215,6 +286,7 @@ private fun LogResultsContent(
     distanceUnit: DistanceUnit,
     isTimerRunning: Boolean,
     canSave: Boolean,
+    isSaving: Boolean,
     onEditDuration: () -> Unit,
     onEditDistance: () -> Unit,
     onBack: () -> Unit,
@@ -259,7 +331,7 @@ private fun LogResultsContent(
                 )
             }
             if (TrackedField.PACE in trackedFields) {
-                val pace = if (durationSeconds != null && distanceTenths != null) {
+                val pace = if (durationSeconds != null && durationSeconds > 0 && distanceTenths != null && distanceTenths > 0) {
                     formatPace(durationSeconds, distanceTenths / 10.0, distanceUnit.displayName)
                 } else {
                     null
@@ -270,10 +342,10 @@ private fun LogResultsContent(
 
         LightBottomBar(
             items = listOf(
-                LightBarButton.LightIcon(
-                    icon = LightIcons.ACCEPT,
-                    onClick = if (canSave) onSave else null,
+                acceptBarButton(
+                    ready = canSave,
                     contentDescription = "Save cardio session",
+                    onClick = if (isSaving) null else onSave,
                 ),
             ),
         )
