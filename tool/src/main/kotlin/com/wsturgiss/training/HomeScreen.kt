@@ -77,7 +77,9 @@ class HomeScreenViewModel(
     init {
         reloadSessions()
         viewModelScope.launch(Dispatchers.IO) {
-            distanceUnit.value = distanceUnitFromStorage(dataStore.data.first()[TrainingPreferences.DISTANCE_UNIT])
+            dataStore.data.collect { prefs ->
+                distanceUnit.value = distanceUnitFromStorage(prefs[TrainingPreferences.DISTANCE_UNIT])
+            }
         }
     }
 
