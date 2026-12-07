@@ -27,7 +27,6 @@ import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
-import com.thelightphone.sdk.ui.LightFullscreenModal
 import com.thelightphone.sdk.ui.LightIcon
 import com.thelightphone.sdk.ui.LightIcons
 import com.thelightphone.sdk.ui.LightScrollView
@@ -70,23 +69,7 @@ private val detailDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern
 private val detailTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 private const val CARDIO_MUSCLE_GROUP_NAME = "Cardio"
 
-sealed class SessionDetailMode {
-    data object Overview : SessionDetailMode()
-
-    data object PickExercise : SessionDetailMode()
-
-    /** Editing ([editingSetIndex] set) keeps the set's [SetStatus]. */
-    data class AddSet(val exerciseIndex: Int, val editingSetIndex: Int? = null) : SessionDetailMode()
-
-    data object ManageExercises : SessionDetailMode()
-
-    data class ConfirmDeleteExercise(val exerciseIndex: Int) : SessionDetailMode()
-
-    data object ConfirmDeleteWorkout : SessionDetailMode()
-}
-
 data class SessionDetailUiState(
-    val mode: SessionDetailMode = SessionDetailMode.Overview,
     val weightUnit: WeightUnit = WeightUnit.KG,
     val session: WorkoutSession? = null,
     val loading: Boolean = true,
@@ -94,7 +77,6 @@ data class SessionDetailUiState(
     val muscleGroups: List<MuscleGroup> = emptyList(),
     val draftReps: Int = DEFAULT_REPS,
     val draftWeightKg: Double? = null,
-    val errorModal: String? = null,
     // See AddSetContent's sessionKey.
     val addSetSession: Long = 0L,
     val scrollToLatestExercise: Boolean = false,
@@ -149,7 +131,6 @@ class SessionDetailViewModel(
         val prefillWeightKg = normalizeWeightKg(lastSet?.weightKg)
         _uiState.update {
             it.copy(
-                mode = SessionDetailMode.AddSet(exerciseIndex),
                 draftReps = prefillReps,
                 draftWeightKg = prefillWeightKg,
                 addSetSession = it.addSetSession + 1,
@@ -157,30 +138,23 @@ class SessionDetailViewModel(
         }
     }
 
-    fun startEditSet(exerciseIndex: Int, setIndex: Int) {
+    fun startEditSet(exerciseIndex: Int, setIndex: Int): Boolean {
         val set = _uiState.value.session?.exercises?.getOrNull(exerciseIndex)?.sets?.getOrNull(setIndex)
-            ?: return
+            ?: return false
         _uiState.update {
             it.copy(
-                mode = SessionDetailMode.AddSet(exerciseIndex, editingSetIndex = setIndex),
                 draftReps = set.reps,
                 draftWeightKg = normalizeWeightKg(set.weightKg),
                 addSetSession = it.addSetSession + 1,
             )
         }
+        return true
     }
 
-    fun cancelAddSet() {
-        _uiState.update { it.copy(mode = SessionDetailMode.Overview) }
-    }
-
-    fun submitSet(reps: Int, weightKg: Double?) {
-        val mode = _uiState.value.mode as? SessionDetailMode.AddSet ?: return
-        val exerciseIndex = mode.exerciseIndex
+    fun submitSet(exerciseIndex: Int, editingSetIndex: Int?, reps: Int, weightKg: Double?) {
         val normalizedWeightKg = normalizeWeightKg(weightKg)
         val session = _uiState.value.session ?: return
-        val updatedSession = if (mode.editingSetIndex != null) {
-            val setIndex = mode.editingSetIndex
+        val updatedSession = if (editingSetIndex != null) {
             session.copy(
                 exercises = session.exercises.mapIndexed { index, exercise ->
                     if (index != exerciseIndex) {
@@ -188,7 +162,7 @@ class SessionDetailViewModel(
                     } else {
                         exercise.copy(
                             sets = exercise.sets.mapIndexed { i, set ->
-                                if (i == setIndex) {
+                                if (i == editingSetIndex) {
                                     set.copy(reps = reps, weightKg = normalizedWeightKg)
                                 } else {
                                     set
@@ -206,9 +180,7 @@ class SessionDetailViewModel(
                 },
             )
         }
-        _uiState.update {
-            it.copy(session = updatedSession, mode = SessionDetailMode.Overview)
-        }
+        _uiState.update { it.copy(session = updatedSession) }
         persist(updatedSession)
     }
 
@@ -231,14 +203,6 @@ class SessionDetailViewModel(
         persist(updatedSession)
     }
 
-    fun startAddExercise() {
-        _uiState.update { it.copy(mode = SessionDetailMode.PickExercise) }
-    }
-
-    fun cancelPickExercise() {
-        _uiState.update { it.copy(mode = SessionDetailMode.Overview) }
-    }
-
     fun selectLibraryExercise(exercise: Exercise) {
         val state = _uiState.value
         val session = state.session ?: return
@@ -256,7 +220,7 @@ class SessionDetailViewModel(
         )
         val updatedSession = session.copy(exercises = session.exercises + newExercise)
         _uiState.update {
-            it.copy(session = updatedSession, mode = SessionDetailMode.Overview, scrollToLatestExercise = true)
+            it.copy(session = updatedSession, scrollToLatestExercise = true)
         }
         persist(updatedSession)
     }
@@ -278,14 +242,6 @@ class SessionDetailViewModel(
         )
         _uiState.update { it.copy(session = updatedSession) }
         persist(updatedSession)
-    }
-
-    fun startManageExercises() {
-        _uiState.update { it.copy(mode = SessionDetailMode.ManageExercises) }
-    }
-
-    fun cancelManageExercises() {
-        _uiState.update { it.copy(mode = SessionDetailMode.Overview) }
     }
 
     fun moveExerciseUp(index: Int) {
@@ -312,40 +268,13 @@ class SessionDetailViewModel(
         persist(updatedSession)
     }
 
-    fun requestDeleteExercise(index: Int) {
-        val exercise = _uiState.value.session?.exercises?.getOrNull(index) ?: return
-        if (exercise.sets.isEmpty()) {
-            deleteExerciseAt(index)
-        } else {
-            _uiState.update { it.copy(mode = SessionDetailMode.ConfirmDeleteExercise(index)) }
-        }
-    }
-
-    fun cancelDeleteExercise() {
-        _uiState.update { it.copy(mode = SessionDetailMode.ManageExercises) }
-    }
-
-    fun confirmDeleteExercise() {
-        val index = (_uiState.value.mode as? SessionDetailMode.ConfirmDeleteExercise)?.exerciseIndex ?: return
-        deleteExerciseAt(index)
-        _uiState.update { it.copy(mode = SessionDetailMode.ManageExercises) }
-    }
-
-    private fun deleteExerciseAt(index: Int) {
+    fun deleteExerciseAt(index: Int) {
         val session = _uiState.value.session ?: return
         val updatedSession = session.copy(
             exercises = session.exercises.filterIndexed { i, _ -> i != index },
         )
         _uiState.update { it.copy(session = updatedSession) }
         persist(updatedSession)
-    }
-
-    fun startDeleteWorkout() {
-        _uiState.update { it.copy(mode = SessionDetailMode.ConfirmDeleteWorkout) }
-    }
-
-    fun cancelDeleteWorkout() {
-        _uiState.update { it.copy(mode = SessionDetailMode.ManageExercises) }
     }
 
     suspend fun confirmDeleteWorkout() {
@@ -355,20 +284,15 @@ class SessionDetailViewModel(
         }
     }
 
-    fun dismissError() {
-        _uiState.update { it.copy(errorModal = null) }
-    }
-
-    /** False (with an error shown) if no set is logged yet. */
-    suspend fun completeWorkout(): Boolean {
+    /** Returns an error message if no set is logged yet, or null after completing. */
+    suspend fun completeWorkout(): String? {
         if (!_uiState.value.hasLoggedSets) {
-            _uiState.update { it.copy(errorModal = "Log at least one set before completing the workout.") }
-            return false
+            return "Log at least one set before completing the workout."
         }
         withContext(Dispatchers.IO) {
             writeLock.withLock { repository.completeSession(sessionId) }
         }
-        return true
+        return null
     }
 
     private fun persist(session: WorkoutSession) {
@@ -391,6 +315,127 @@ class SessionDetailScreen(
     override fun createViewModel(): SessionDetailViewModel =
         SessionDetailViewModel(sessionId, lightContext.dataStore, repository)
 
+    private fun openPickExercise() {
+        navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { pickScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    SessionPickExerciseContent(
+                        state = state,
+                        onBack = { pickScreen.goBack(null) },
+                        onSelectExercise = { exercise ->
+                            viewModel.selectLibraryExercise(exercise)
+                            pickScreen.goBack(Unit)
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openAddSet(exerciseIndex: Int, editingSetIndex: Int?) {
+        navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { addSetScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    AddSetContent(
+                        title = state.session?.exercises?.getOrNull(exerciseIndex)?.name ?: "Add set",
+                        weightUnit = state.weightUnit,
+                        initialReps = state.draftReps,
+                        initialWeightKg = state.draftWeightKg,
+                        onConfirm = { reps, weightKg ->
+                            viewModel.submitSet(exerciseIndex, editingSetIndex, reps, weightKg)
+                            addSetScreen.goBack(Unit)
+                        },
+                        onBack = { addSetScreen.goBack(null) },
+                        sessionKey = state.addSetSession,
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openManageExercises() {
+        navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Boolean>(activity) { manageScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    ManageExercisesContent(
+                        state = state,
+                        onBack = { manageScreen.goBack(null) },
+                        onMoveUp = viewModel::moveExerciseUp,
+                        onMoveDown = viewModel::moveExerciseDown,
+                        onDeleteExercise = { index ->
+                            val exercise = state.session?.exercises?.getOrNull(index) ?: return@ManageExercisesContent
+                            if (exercise.sets.isEmpty()) {
+                                viewModel.deleteExerciseAt(index)
+                            } else {
+                                openConfirmDeleteExercise(manageScreen, index)
+                            }
+                        },
+                        onDeleteWorkout = {
+                            if (state.hasLoggedData) {
+                                openConfirmDeleteWorkout(manageScreen)
+                            } else {
+                                viewModel.viewModelScope.launch {
+                                    viewModel.confirmDeleteWorkout()
+                                    manageScreen.goBack(true)
+                                }
+                            }
+                        },
+                    )
+                }
+            },
+            resultCallback = { deletedWorkout ->
+                if (deletedWorkout) {
+                    goBack(Unit)
+                }
+            },
+        )
+    }
+
+    private fun openConfirmDeleteExercise(manageScreen: SubScreen<Boolean>, exerciseIndex: Int) {
+        manageScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { confirmScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    ConfirmDeleteExerciseContent(
+                        exerciseName = state.session
+                            ?.exercises?.getOrNull(exerciseIndex)?.name ?: "this exercise",
+                        onCancel = { confirmScreen.goBack(null) },
+                        onConfirm = {
+                            viewModel.deleteExerciseAt(exerciseIndex)
+                            confirmScreen.goBack(Unit)
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openConfirmDeleteWorkout(manageScreen: SubScreen<Boolean>) {
+        manageScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Boolean>(activity) { confirmScreen ->
+                    ConfirmDeleteWorkoutContent(
+                        onCancel = { confirmScreen.goBack(null) },
+                        onConfirmAndNavigate = {
+                            viewModel.viewModelScope.launch {
+                                viewModel.confirmDeleteWorkout()
+                                confirmScreen.goBack(true)
+                            }
+                        },
+                    )
+                }
+            },
+            resultCallback = { deleted ->
+                if (deleted) {
+                    manageScreen.goBack(true)
+                }
+            },
+        )
+    }
+
     @Composable
     override fun Content() {
         val state by viewModel.uiState.collectAsState()
@@ -402,81 +447,34 @@ class SessionDetailScreen(
                     .fillMaxSize()
                     .background(LightThemeTokens.colors.background),
             ) {
-                when (val mode = state.mode) {
-                    SessionDetailMode.Overview -> SessionOverviewContent(
-                        state = state,
-                        onBack = { goBack(Unit) },
-                        onAddSet = viewModel::startAddSet,
-                        onEditSet = viewModel::startEditSet,
-                        onDeleteSet = viewModel::deleteSet,
-                        onConfirmSuggestedSet = viewModel::confirmSuggestedSet,
-                        onAddExercise = viewModel::startAddExercise,
-                        onManageExercises = viewModel::startManageExercises,
-                        onComplete = {
-                            viewModel.viewModelScope.launch {
-                                if (viewModel.completeWorkout()) goBack(Unit)
-                            }
-                        },
-                        onScrolledToLatestExercise = viewModel::consumeScrollToLatestExercise,
-                    )
-
-                    SessionDetailMode.PickExercise -> SessionPickExerciseContent(
-                        state = state,
-                        onBack = viewModel::cancelPickExercise,
-                        onSelectExercise = viewModel::selectLibraryExercise,
-                    )
-
-                    is SessionDetailMode.AddSet -> AddSetContent(
-                        title = state.session?.exercises?.getOrNull(mode.exerciseIndex)?.name ?: "Add set",
-                        weightUnit = state.weightUnit,
-                        initialReps = state.draftReps,
-                        initialWeightKg = state.draftWeightKg,
-                        onConfirm = viewModel::submitSet,
-                        onBack = viewModel::cancelAddSet,
-                        sessionKey = state.addSetSession,
-                    )
-
-                    SessionDetailMode.ManageExercises -> ManageExercisesContent(
-                        state = state,
-                        onBack = viewModel::cancelManageExercises,
-                        onMoveUp = viewModel::moveExerciseUp,
-                        onMoveDown = viewModel::moveExerciseDown,
-                        onDeleteExercise = viewModel::requestDeleteExercise,
-                        onDeleteWorkout = {
-                            if (state.hasLoggedData) {
-                                viewModel.startDeleteWorkout()
+                SessionOverviewContent(
+                    state = state,
+                    onBack = { goBack(Unit) },
+                    onAddSet = { exerciseIndex ->
+                        viewModel.startAddSet(exerciseIndex)
+                        openAddSet(exerciseIndex = exerciseIndex, editingSetIndex = null)
+                    },
+                    onEditSet = { exerciseIndex, setIndex ->
+                        if (viewModel.startEditSet(exerciseIndex, setIndex)) {
+                            openAddSet(exerciseIndex = exerciseIndex, editingSetIndex = setIndex)
+                        }
+                    },
+                    onDeleteSet = viewModel::deleteSet,
+                    onConfirmSuggestedSet = viewModel::confirmSuggestedSet,
+                    onAddExercise = ::openPickExercise,
+                    onManageExercises = ::openManageExercises,
+                    onComplete = {
+                        viewModel.viewModelScope.launch {
+                            val error = viewModel.completeWorkout()
+                            if (error != null) {
+                                showErrorModal(error)
                             } else {
-                                viewModel.viewModelScope.launch {
-                                    viewModel.confirmDeleteWorkout()
-                                    goBack(Unit)
-                                }
+                                goBack(Unit)
                             }
-                        },
-                    )
-
-                    is SessionDetailMode.ConfirmDeleteExercise -> ConfirmDeleteExerciseContent(
-                        exerciseName = state.session
-                            ?.exercises?.getOrNull(mode.exerciseIndex)?.name ?: "this exercise",
-                        onCancel = viewModel::cancelDeleteExercise,
-                        onConfirm = viewModel::confirmDeleteExercise,
-                    )
-
-                    SessionDetailMode.ConfirmDeleteWorkout -> {
-                        ConfirmDeleteWorkoutContent(
-                            onCancel = viewModel::cancelDeleteWorkout,
-                            onConfirmAndNavigate = {
-                                viewModel.viewModelScope.launch {
-                                    viewModel.confirmDeleteWorkout()
-                                    goBack(Unit)
-                                }
-                            },
-                        )
-                    }
-                }
-
-                state.errorModal?.let { message ->
-                    LightFullscreenModal(message = message, onClose = viewModel::dismissError)
-                }
+                        }
+                    },
+                    onScrolledToLatestExercise = viewModel::consumeScrollToLatestExercise,
+                )
             }
         }
     }

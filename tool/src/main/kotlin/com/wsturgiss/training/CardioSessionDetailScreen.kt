@@ -23,7 +23,6 @@ import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
-import com.thelightphone.sdk.ui.LightFullscreenModal
 import com.thelightphone.sdk.ui.LightText
 import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.LightTheme
@@ -52,18 +51,11 @@ import kotlin.math.roundToInt
 
 private val cardioDetailDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
 
-enum class CardioDetailMode { OVERVIEW, MANAGE, EDIT, CONFIRM_DELETE }
-
-/** Pace isn't editable: it's computed from duration and distance. */
-enum class CardioEditField { DURATION, DISTANCE }
-
 data class CardioSessionDetailUiState(
     val session: CardioSession? = null,
     val exerciseName: String = "",
     val trackedFields: Set<TrackedField> = emptySet(),
     val loading: Boolean = true,
-    val mode: CardioDetailMode = CardioDetailMode.OVERVIEW,
-    val editingField: CardioEditField? = null,
     val distanceUnit: DistanceUnit = DistanceUnit.KM,
     val draftDurationSeconds: Int? = null,
     val draftDistanceTenths: Int? = null,
@@ -84,9 +76,6 @@ data class CardioSessionDetailUiState(
         )
 
     val canSaveEdit: Boolean get() = (draftDurationSeconds ?: 0) > 0
-    val isManaging: Boolean get() = mode == CardioDetailMode.MANAGE
-    val isEditing: Boolean get() = mode == CardioDetailMode.EDIT
-    val isConfirmingDelete: Boolean get() = mode == CardioDetailMode.CONFIRM_DELETE
 }
 
 class CardioSessionDetailViewModel(
@@ -115,53 +104,26 @@ class CardioSessionDetailViewModel(
         }
     }
 
-    fun startManage() {
-        _uiState.update { it.copy(mode = CardioDetailMode.MANAGE) }
-    }
-
-    fun cancelManage() {
-        _uiState.update { it.copy(mode = CardioDetailMode.OVERVIEW) }
-    }
-
     fun startEdit() {
         val session = _uiState.value.session ?: return
         val unit = _uiState.value.distanceUnit
         _uiState.update {
             it.copy(
-                mode = CardioDetailMode.EDIT,
                 draftDurationSeconds = session.durationSeconds,
                 draftDistanceTenths = session.distanceKm?.let { km -> (unit.fromKm(km) * 10).roundToInt() },
             )
         }
     }
 
-    fun cancelEdit() {
-        _uiState.update { it.copy(mode = CardioDetailMode.MANAGE, editingField = null) }
-    }
-
-    fun startEditField(field: CardioEditField) {
-        _uiState.update { it.copy(editingField = field) }
-    }
-
-    fun cancelEditField() {
-        _uiState.update { it.copy(editingField = null) }
-    }
-
     fun commitDraftDuration(seconds: Int) {
         _uiState.update {
-            it.copy(
-                draftDurationSeconds = seconds.takeIf { s -> s > 0 },
-                editingField = null,
-            )
+            it.copy(draftDurationSeconds = seconds.takeIf { s -> s > 0 })
         }
     }
 
     fun commitDraftDistanceTenths(tenths: Int?) {
         _uiState.update {
-            it.copy(
-                draftDistanceTenths = tenths?.takeIf { t -> t > 0 },
-                editingField = null,
-            )
+            it.copy(draftDistanceTenths = tenths?.takeIf { t -> t > 0 })
         }
     }
 
@@ -175,18 +137,9 @@ class CardioSessionDetailViewModel(
         }
         _uiState.update {
             it.copy(
-                mode = CardioDetailMode.OVERVIEW,
                 session = it.session?.copy(durationSeconds = duration, distanceKm = distanceKm, pace = pace),
             )
         }
-    }
-
-    fun startDelete() {
-        _uiState.update { it.copy(mode = CardioDetailMode.CONFIRM_DELETE) }
-    }
-
-    fun cancelDelete() {
-        _uiState.update { it.copy(mode = CardioDetailMode.MANAGE) }
     }
 
     suspend fun confirmDelete() {
@@ -195,6 +148,8 @@ class CardioSessionDetailViewModel(
         }
     }
 }
+
+private enum class CardioManageResult { SAVED, DELETED }
 
 class CardioSessionDetailScreen(
     sealedActivity: SealedLightActivity,
@@ -209,80 +164,137 @@ class CardioSessionDetailScreen(
     override fun createViewModel(): CardioSessionDetailViewModel =
         CardioSessionDetailViewModel(sessionId, lightContext.dataStore, repository)
 
+    private fun openManage() {
+        navigateTo(
+            screenFactory = { activity ->
+                SubScreen<CardioManageResult>(activity) { manageScreen ->
+                    ManageCardioSessionContent(
+                        onBack = { manageScreen.goBack(null) },
+                        onEdit = {
+                            viewModel.startEdit()
+                            openEdit(manageScreen)
+                        },
+                        onDelete = { openConfirmDelete(manageScreen) },
+                    )
+                }
+            },
+            resultCallback = { result ->
+                if (result == CardioManageResult.DELETED) {
+                    goBack(Unit)
+                }
+            },
+        )
+    }
+
+    private fun openEdit(manageScreen: SubScreen<CardioManageResult>) {
+        manageScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Boolean>(activity) { editScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    EditCardioSessionContent(
+                        state = state,
+                        onEditDuration = { openEditDuration(editScreen) },
+                        onEditDistance = { openEditDistance(editScreen) },
+                        onBack = { editScreen.goBack(null) },
+                        onSave = {
+                            if (!state.canSaveEdit) {
+                                editScreen.showErrorModal("Set a duration before saving.")
+                            } else {
+                                viewModel.viewModelScope.launch {
+                                    viewModel.saveEdit()
+                                    editScreen.goBack(true)
+                                }
+                            }
+                        },
+                    )
+                }
+            },
+            resultCallback = { saved ->
+                if (saved) {
+                    manageScreen.goBack(CardioManageResult.SAVED)
+                }
+            },
+        )
+    }
+
+    private fun openEditDuration(editScreen: SubScreen<Boolean>) {
+        editScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { durationScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    var pickerSeconds by remember(state.draftDurationSeconds) {
+                        mutableStateOf(state.draftDurationSeconds ?: 0)
+                    }
+                    DurationNudgeEntryContent(
+                        title = "Duration",
+                        seconds = pickerSeconds,
+                        onSecondsChange = { pickerSeconds = it },
+                        onDone = {
+                            viewModel.commitDraftDuration(pickerSeconds)
+                            durationScreen.goBack(Unit)
+                        },
+                        onBack = { durationScreen.goBack(null) },
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openEditDistance(editScreen: SubScreen<Boolean>) {
+        editScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { distanceScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    DistanceNudgeEntryContent(
+                        title = "Distance (${state.distanceUnit.displayName})",
+                        initialTenths = state.draftDistanceTenths,
+                        onConfirm = {
+                            viewModel.commitDraftDistanceTenths(it)
+                            distanceScreen.goBack(Unit)
+                        },
+                        onBack = { distanceScreen.goBack(null) },
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openConfirmDelete(manageScreen: SubScreen<CardioManageResult>) {
+        manageScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Boolean>(activity) { confirmScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    ConfirmDeleteCardioSessionContent(
+                        exerciseName = state.exerciseName,
+                        onCancel = { confirmScreen.goBack(null) },
+                        onConfirm = {
+                            viewModel.viewModelScope.launch {
+                                viewModel.confirmDelete()
+                                confirmScreen.goBack(true)
+                            }
+                        },
+                    )
+                }
+            },
+            resultCallback = { deleted ->
+                if (deleted) {
+                    manageScreen.goBack(CardioManageResult.DELETED)
+                }
+            },
+        )
+    }
+
     @Composable
     override fun Content() {
         val state by viewModel.uiState.collectAsState()
         val themeColors by LightThemeController.colors.collectAsState()
-        var errorMessage by remember { mutableStateOf<String?>(null) }
 
         LightTheme(colors = themeColors) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                when {
-                    state.isConfirmingDelete -> ConfirmDeleteCardioSessionContent(
-                        exerciseName = state.exerciseName,
-                        onCancel = viewModel::cancelDelete,
-                        onConfirm = {
-                            viewModel.viewModelScope.launch {
-                                viewModel.confirmDelete()
-                                goBack(Unit)
-                            }
-                        },
-                    )
-
-                    state.isManaging -> ManageCardioSessionContent(
-                        onBack = viewModel::cancelManage,
-                        onEdit = viewModel::startEdit,
-                        onDelete = viewModel::startDelete,
-                    )
-
-                    state.isEditing -> {
-                        val fieldBeingEdited = state.editingField
-                        if (fieldBeingEdited == null) {
-                            EditCardioSessionContent(
-                                state = state,
-                                onEditDuration = { viewModel.startEditField(CardioEditField.DURATION) },
-                                onEditDistance = { viewModel.startEditField(CardioEditField.DISTANCE) },
-                                onBack = viewModel::cancelEdit,
-                                onSave = {
-                                    if (!state.canSaveEdit) {
-                                        errorMessage = "Set a duration before saving."
-                                    } else {
-                                        viewModel.viewModelScope.launch { viewModel.saveEdit() }
-                                    }
-                                },
-                            )
-                        } else if (fieldBeingEdited == CardioEditField.DURATION) {
-                            var pickerSeconds by remember(state.draftDurationSeconds) {
-                                mutableStateOf(state.draftDurationSeconds ?: 0)
-                            }
-                            DurationNudgeEntryContent(
-                                title = "Duration",
-                                seconds = pickerSeconds,
-                                onSecondsChange = { pickerSeconds = it },
-                                onDone = { viewModel.commitDraftDuration(pickerSeconds) },
-                                onBack = viewModel::cancelEditField,
-                            )
-                        } else {
-                            DistanceNudgeEntryContent(
-                                title = "Distance (${state.distanceUnit.displayName})",
-                                initialTenths = state.draftDistanceTenths,
-                                onConfirm = viewModel::commitDraftDistanceTenths,
-                                onBack = viewModel::cancelEditField,
-                            )
-                        }
-                    }
-
-                    else -> CardioSessionOverviewContent(
-                        state = state,
-                        onBack = { goBack(Unit) },
-                        onManage = viewModel::startManage,
-                    )
-                }
-
-                errorMessage?.let { message ->
-                    LightFullscreenModal(message = message, onClose = { errorMessage = null })
-                }
-            }
+            CardioSessionOverviewContent(
+                state = state,
+                onBack = { goBack(Unit) },
+                onManage = ::openManage,
+            )
         }
     }
 }
