@@ -37,6 +37,7 @@ import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.lightClickable
+import com.wsturgiss.training.model.CARDIO_MUSCLE_GROUP_ID
 import com.wsturgiss.training.model.DistanceUnit
 import com.wsturgiss.training.model.Exercise
 import com.wsturgiss.training.model.IntervalScheme
@@ -46,6 +47,7 @@ import com.wsturgiss.training.model.TrainingPreferences
 import com.wsturgiss.training.model.TrainingRepository
 import com.wsturgiss.training.model.WeightUnit
 import com.wsturgiss.training.model.distanceUnitFromStorage
+import com.wsturgiss.training.model.isCardio
 import com.wsturgiss.training.model.toggleTrackedField
 import com.wsturgiss.training.model.trainingRepository
 import com.wsturgiss.training.model.weightUnitFromStorage
@@ -142,9 +144,20 @@ data class SettingsUiState(
     internal fun toggleExerciseDetailTrackedField(field: TrackedField): SettingsUiState = copy(
         draftTrackedFields = draftTrackedFields.toggleTrackedField(field),
     )
+
+    internal fun validateRemoveMuscleGroup(group: MuscleGroup): String? = when {
+        group.id == CARDIO_MUSCLE_GROUP_ID -> CARDIO_GROUP_PROTECTED_MESSAGE
+        exercises.any { it.primaryMuscleGroupId == group.id } -> MUSCLE_GROUP_PRIMARY_IN_USE_MESSAGE
+        else -> null
+    }
 }
 
-private const val CARDIO_MUSCLE_GROUP_NAME = "Cardio"
+internal const val CARDIO_GROUP_PROTECTED_MESSAGE =
+    "The Cardio muscle group is required for cardio workouts and can't be deleted."
+internal const val MUSCLE_GROUP_PRIMARY_IN_USE_MESSAGE =
+    "This muscle group is used as the primary group for an exercise. Update that exercise first."
+internal const val EXERCISE_IN_USE_MESSAGE =
+    "This exercise is used in one or more sessions. Remove it from those sessions or delete them first."
 
 private const val DEFAULT_SCHEME_WORK_SEC = 30
 private const val DEFAULT_SCHEME_REST_SEC = 15
@@ -236,12 +249,12 @@ class SettingsViewModel(
         )
     }
 
+    fun validateRemoveMuscleGroup(group: MuscleGroup): String? =
+        _uiState.value.validateRemoveMuscleGroup(group)
+
     fun removeMuscleGroup(group: MuscleGroup): String? {
+        validateRemoveMuscleGroup(group)?.let { return it }
         val id = group.id
-        val usedAsPrimary = _uiState.value.exercises.any { it.primaryMuscleGroupId == id }
-        if (usedAsPrimary) {
-            return "This muscle group is used as the primary group for an exercise. Update that exercise first."
-        }
         viewModelScope.launch(Dispatchers.IO) {
             repository.removeMuscleGroup(id)
             _uiState.value.exercises.forEach { exercise ->
@@ -419,11 +432,18 @@ class SettingsViewModel(
         _uiState.value = next
     }
 
+    suspend fun validateRemoveExerciseFromDetail(): String? {
+        val id = _uiState.value.draftExerciseId ?: return null
+        return withContext(Dispatchers.IO) {
+            if (repository.isExerciseInUse(id)) EXERCISE_IN_USE_MESSAGE else null
+        }
+    }
+
     suspend fun removeExerciseFromDetail(): String? {
         val id = _uiState.value.draftExerciseId ?: return null
         return withContext(Dispatchers.IO) {
             if (repository.isExerciseInUse(id)) {
-                return@withContext "This exercise is used in one or more logged sessions. Remove those sets first."
+                return@withContext EXERCISE_IN_USE_MESSAGE
             }
             repository.removeExercise(id)
             null
@@ -561,7 +581,18 @@ class SettingsScreen(
                             openMuscleGroupName(listScreen)
                         },
                         onDelete = { group ->
-                            viewModel.removeMuscleGroup(group)?.let { listScreen.showErrorModal(it) }
+                            val error = viewModel.validateRemoveMuscleGroup(group)
+                            if (error != null) {
+                                listScreen.showErrorModal(error)
+                            } else {
+                                listScreen.showConfirmDelete(
+                                    title = "Delete muscle group",
+                                    message = "Are you sure you want to delete ${group.name}? This cannot be undone.",
+                                    onConfirm = {
+                                        viewModel.removeMuscleGroup(group)?.let { listScreen.showErrorModal(it) }
+                                    },
+                                )
+                            }
                         },
                     )
                 }
@@ -698,6 +729,7 @@ class SettingsScreen(
     }
 
     private fun openExerciseDetail(listScreen: SubScreen<Unit>) {
+        var checkingDelete = false
         listScreen.navigateTo(
             screenFactory = { activity ->
                 SubScreen<Unit>(
@@ -716,16 +748,58 @@ class SettingsScreen(
                         onEditSecondaryGroups = { openExerciseDetailEditSecondaryGroups(detailScreen) },
                         onEditTrackedFields = { openExerciseDetailEditTrackedFields(detailScreen) },
                         onDelete = {
+                            if (checkingDelete) return@ExerciseDetailContent
+                            checkingDelete = true
                             viewModel.viewModelScope.launch {
-                                val error = viewModel.removeExerciseFromDetail()
-                                if (error != null) {
-                                    detailScreen.showErrorModal(error)
-                                } else {
-                                    detailScreen.goBack(Unit)
+                                try {
+                                    val error = viewModel.validateRemoveExerciseFromDetail()
+                                    if (error != null) {
+                                        detailScreen.showErrorModal(error)
+                                    } else {
+                                        openConfirmDeleteExercise(detailScreen, state.draftExerciseName)
+                                    }
+                                } finally {
+                                    checkingDelete = false
                                 }
                             }
                         },
                     )
+                }
+            },
+        )
+    }
+
+    private fun openConfirmDeleteExercise(detailScreen: SubScreen<Unit>, exerciseName: String) {
+        var deleting = false
+        detailScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Boolean>(activity) { confirmScreen ->
+                    ConfirmDeleteContent(
+                        title = "Delete exercise",
+                        message = "Are you sure you want to delete $exerciseName? This cannot be undone.",
+                        onCancel = { confirmScreen.goBack(null) },
+                        onConfirm = {
+                            if (deleting) return@ConfirmDeleteContent
+                            deleting = true
+                            viewModel.viewModelScope.launch {
+                                try {
+                                    val error = viewModel.removeExerciseFromDetail()
+                                    if (error != null) {
+                                        confirmScreen.showErrorModal(error)
+                                    } else {
+                                        confirmScreen.goBack(true)
+                                    }
+                                } finally {
+                                    deleting = false
+                                }
+                            }
+                        },
+                    )
+                }
+            },
+            resultCallback = { deleted ->
+                if (deleted) {
+                    detailScreen.goBack(Unit)
                 }
             },
         )
@@ -1166,7 +1240,8 @@ private fun ExerciseDetailContent(
     val secondaryNames = state.draftSecondaryMuscleGroupIds
         .mapNotNull { muscleGroupsById[it]?.name }
     val secondaryText = if (secondaryNames.isEmpty()) "None" else secondaryNames.joinToString(", ")
-    val isCardio = primaryGroup?.name?.equals(CARDIO_MUSCLE_GROUP_NAME, ignoreCase = true) == true
+    val isCardio = state.draftPrimaryMuscleGroupId == CARDIO_MUSCLE_GROUP_ID ||
+        primaryGroup?.isCardio() == true
     val trackedFieldsText = if (state.draftTrackedFields.isEmpty()) {
         "None"
     } else {

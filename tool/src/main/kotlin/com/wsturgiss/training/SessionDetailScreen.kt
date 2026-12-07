@@ -47,6 +47,7 @@ import com.wsturgiss.training.model.SetStatus
 import com.wsturgiss.training.model.WeightSet
 import com.wsturgiss.training.model.WeightUnit
 import com.wsturgiss.training.model.WorkoutSession
+import com.wsturgiss.training.model.isCardioExercise
 import com.wsturgiss.training.model.trainingRepository
 import com.wsturgiss.training.model.weightUnitFromStorage
 import java.util.Locale
@@ -70,7 +71,6 @@ import java.util.UUID
 
 private val detailDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
 private val detailTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
-private const val CARDIO_MUSCLE_GROUP_NAME = "Cardio"
 
 data class SessionDetailUiState(
     val weightUnit: WeightUnit = WeightUnit.KG,
@@ -504,7 +504,13 @@ class SessionDetailScreen(
                             openAddSet(exerciseIndex = exerciseIndex, editingSetIndex = setIndex)
                         }
                     },
-                    onDeleteSet = viewModel::deleteSet,
+                    onDeleteSet = { exerciseIndex, setIndex, label ->
+                        showConfirmDelete(
+                            title = "Delete set",
+                            message = "Are you sure you want to delete $label? This cannot be undone.",
+                            onConfirm = { viewModel.deleteSet(exerciseIndex, setIndex) },
+                        )
+                    },
                     onConfirmSuggestedSet = viewModel::confirmSuggestedSet,
                     onAddExercise = ::openPickExercise,
                     onManageExercises = ::openManageExercises,
@@ -531,7 +537,7 @@ private fun SessionOverviewContent(
     onBack: () -> Unit,
     onAddSet: (Int) -> Unit,
     onEditSet: (Int, Int) -> Unit,
-    onDeleteSet: (Int, Int) -> Unit,
+    onDeleteSet: (Int, Int, String) -> Unit,
     onConfirmSuggestedSet: (Int, Int) -> Unit,
     onAddExercise: () -> Unit,
     onManageExercises: () -> Unit,
@@ -644,13 +650,14 @@ private fun SessionOverviewContent(
                                         modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
                                     )
                                     sections.logged.forEach { row ->
+                                        val label = setRowLabel(row.displayNumber, row.set, state.weightUnit)
                                         SetRow(
-                                            label = setRowLabel(row.displayNumber, row.set, state.weightUnit),
+                                            label = label,
                                             muted = false,
                                             showConfirm = false,
                                             onEdit = { onEditSet(exerciseIndex, row.setIndex) },
                                             onConfirm = {},
-                                            onDelete = { onDeleteSet(exerciseIndex, row.setIndex) },
+                                            onDelete = { onDeleteSet(exerciseIndex, row.setIndex, label) },
                                         )
                                     }
                                 }
@@ -666,13 +673,14 @@ private fun SessionOverviewContent(
                                         ),
                                     )
                                     sections.suggested.forEach { row ->
+                                        val label = setRowLabel(row.displayNumber, row.set, state.weightUnit)
                                         SetRow(
-                                            label = setRowLabel(row.displayNumber, row.set, state.weightUnit),
+                                            label = label,
                                             muted = true,
                                             showConfirm = true,
                                             onEdit = { onEditSet(exerciseIndex, row.setIndex) },
                                             onConfirm = { onConfirmSuggestedSet(exerciseIndex, row.setIndex) },
-                                            onDelete = { onDeleteSet(exerciseIndex, row.setIndex) },
+                                            onDelete = { onDeleteSet(exerciseIndex, row.setIndex, label) },
                                         )
                                     }
                                 }
@@ -740,11 +748,7 @@ private fun SessionPickExerciseContent(
     onSelectExercise: (Exercise) -> Unit,
 ) {
     // Cardio has its own flow, so it's left out of this picker.
-    val cardioGroupIds = state.muscleGroups
-        .filter { it.name.equals(CARDIO_MUSCLE_GROUP_NAME, ignoreCase = true) }
-        .map { it.id }
-        .toSet()
-    val strengthExercises = state.exerciseLibrary.filter { it.primaryMuscleGroupId !in cardioGroupIds }
+    val strengthExercises = state.exerciseLibrary.filterNot { isCardioExercise(it, state.muscleGroups) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         LightTopBar(
@@ -1041,7 +1045,7 @@ private fun SetRow(
                 size = 2f,
                 contentDescription = "Accept set from last time",
                 modifier = Modifier
-                    .padding(end = 8.dp)
+                    .padding(start = 12.dp, end = 20.dp)
                     .lightClickable(onClick = onConfirm),
             )
         }

@@ -447,7 +447,7 @@ private fun defaultMuscleGroups(): List<MuscleGroup> = listOf(
     MuscleGroup("glutes", "Glutes"),
     MuscleGroup("calves", "Calves"),
     MuscleGroup("core", "Core"),
-    MuscleGroup("cardio", "Cardio"),
+    MuscleGroup(CARDIO_MUSCLE_GROUP_ID, "Cardio"),
     MuscleGroup("full_body", "Full Body"),
 )
 
@@ -470,11 +470,16 @@ private fun defaultExercises(): List<Exercise> = listOf(
         primaryMuscleGroupId = "quads",
         secondaryMuscleGroupIds = listOf("glutes", "hamstrings"),
     ),
-    Exercise(id = "running", name = "Running", primaryMuscleGroupId = "cardio", trackedFields = setOf(TrackedField.DISTANCE)),
-    Exercise(id = "rowing", name = "Rowing", primaryMuscleGroupId = "cardio"),
-    Exercise(id = "cycling", name = "Cycling", primaryMuscleGroupId = "cardio"),
-    Exercise(id = "swimming", name = "Swimming", primaryMuscleGroupId = "cardio"),
-    Exercise(id = "jump-rope", name = "Jump Rope", primaryMuscleGroupId = "cardio"),
+    Exercise(
+        id = "running",
+        name = "Running",
+        primaryMuscleGroupId = CARDIO_MUSCLE_GROUP_ID,
+        trackedFields = setOf(TrackedField.DISTANCE),
+    ),
+    Exercise(id = "rowing", name = "Rowing", primaryMuscleGroupId = CARDIO_MUSCLE_GROUP_ID),
+    Exercise(id = "cycling", name = "Cycling", primaryMuscleGroupId = CARDIO_MUSCLE_GROUP_ID),
+    Exercise(id = "swimming", name = "Swimming", primaryMuscleGroupId = CARDIO_MUSCLE_GROUP_ID),
+    Exercise(id = "jump-rope", name = "Jump Rope", primaryMuscleGroupId = CARDIO_MUSCLE_GROUP_ID),
 )
 
 private fun defaultIntervalSchemes(): List<IntervalScheme> = listOf(

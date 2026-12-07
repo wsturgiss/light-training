@@ -1,11 +1,18 @@
 package com.wsturgiss.training
 
+import com.wsturgiss.training.model.CARDIO_MUSCLE_GROUP_ID
+import com.wsturgiss.training.model.Exercise
+import com.wsturgiss.training.model.MuscleGroup
 import com.wsturgiss.training.model.TrackedField
+import com.wsturgiss.training.model.isCardio
+import com.wsturgiss.training.model.isCardioExercise
 import com.wsturgiss.training.model.normalizeTrackedFields
 import com.wsturgiss.training.model.toggleTrackedField
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class SettingsUiStateTest {
 
@@ -142,5 +149,70 @@ class SettingsUiStateTest {
     fun `normalizeTrackedFields repairs stored pace-only set by adding distance`() {
         val normalized = setOf(TrackedField.PACE).normalizeTrackedFields()
         assertEquals(listOf(TrackedField.DISTANCE, TrackedField.PACE), normalized.toList())
+    }
+
+    @Test
+    fun `renamed built-in Cardio group is still recognized as Cardio`() {
+        val renamedCardio = MuscleGroup(id = CARDIO_MUSCLE_GROUP_ID, name = "Endurance")
+        val chest = MuscleGroup(id = "chest", name = "Chest")
+        val running = Exercise(id = "running", name = "Running", primaryMuscleGroupId = CARDIO_MUSCLE_GROUP_ID)
+        val bench = Exercise(id = "bench", name = "Bench Press", primaryMuscleGroupId = "chest")
+
+        assertTrue(renamedCardio.isCardio())
+        assertFalse(chest.isCardio())
+        assertTrue(isCardioExercise(running, listOf(renamedCardio, chest)))
+        assertFalse(isCardioExercise(bench, listOf(renamedCardio, chest)))
+    }
+
+    @Test
+    fun `cardio exercise identified by stable id even before muscle groups load`() {
+        val running = Exercise(id = "running", name = "Running", primaryMuscleGroupId = CARDIO_MUSCLE_GROUP_ID)
+        assertTrue(isCardioExercise(running, emptyList()))
+    }
+
+    @Test
+    fun `custom group named Cardio case-insensitively is recognized as Cardio`() {
+        val customCardio = MuscleGroup(id = "custom-uuid", name = "cardio")
+        val erg = Exercise(id = "erg", name = "SkiErg", primaryMuscleGroupId = "custom-uuid")
+        assertTrue(customCardio.isCardio())
+        assertTrue(isCardioExercise(erg, listOf(customCardio)))
+    }
+
+    @Test
+    fun `validateRemoveMuscleGroup protects built-in Cardio even when renamed and unused`() {
+        val renamedCardio = MuscleGroup(id = CARDIO_MUSCLE_GROUP_ID, name = "Endurance")
+        val state = SettingsUiState(
+            muscleGroups = listOf(renamedCardio),
+            exercises = emptyList(),
+        )
+
+        assertEquals(CARDIO_GROUP_PROTECTED_MESSAGE, state.validateRemoveMuscleGroup(renamedCardio))
+    }
+
+    @Test
+    fun `validateRemoveMuscleGroup blocks group used as primary and allows unused or secondary-only groups`() {
+        val chest = MuscleGroup(id = "chest", name = "Chest")
+        val triceps = MuscleGroup(id = "triceps", name = "Triceps")
+        val calves = MuscleGroup(id = "calves", name = "Calves")
+        val bench = Exercise(
+            id = "bench",
+            name = "Bench Press",
+            primaryMuscleGroupId = "chest",
+            secondaryMuscleGroupIds = listOf("triceps"),
+        )
+        val state = SettingsUiState(
+            muscleGroups = listOf(chest, triceps, calves),
+            exercises = listOf(bench),
+        )
+
+        assertEquals(MUSCLE_GROUP_PRIMARY_IN_USE_MESSAGE, state.validateRemoveMuscleGroup(chest))
+        assertNull(state.validateRemoveMuscleGroup(triceps))
+        assertNull(state.validateRemoveMuscleGroup(calves))
+    }
+
+    @Test
+    fun `in-use exercise message covers cardio sessions and exercises without sets`() {
+        assertFalse(EXERCISE_IN_USE_MESSAGE.contains("sets", ignoreCase = true))
+        assertTrue(EXERCISE_IN_USE_MESSAGE.contains("sessions", ignoreCase = true))
     }
 }

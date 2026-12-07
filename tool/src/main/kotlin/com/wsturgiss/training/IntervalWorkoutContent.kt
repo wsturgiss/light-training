@@ -36,6 +36,7 @@ import com.thelightphone.sdk.ui.lightClickable
 import com.wsturgiss.training.model.Exercise
 import com.wsturgiss.training.model.IntervalScheme
 import com.wsturgiss.training.model.TrainingRepository
+import com.wsturgiss.training.model.isCardioExercise
 import com.wsturgiss.training.model.trainingRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -48,7 +49,6 @@ private const val DEFAULT_ROUNDS = 8
 private const val TIME_STEP_SEC = 5
 private const val MIN_TIME_SEC = 5
 private const val MIN_ROUNDS = 1
-private const val CARDIO_MUSCLE_GROUP_NAME = "Cardio"
 
 private enum class IntervalMode { SELECT_EXERCISE, SELECT_PRESET, CONFIGURE, ACTIVE }
 private enum class IntervalPhase { WORK, REST }
@@ -131,11 +131,8 @@ class IntervalWorkoutScreen(
 }
 
 private suspend fun loadCardioExercises(repository: TrainingRepository): List<Exercise> {
-    val cardioGroupIds = repository.muscleGroups.first()
-        .filter { it.name.equals(CARDIO_MUSCLE_GROUP_NAME, ignoreCase = true) }
-        .map { it.id }
-        .toSet()
-    return repository.exercises.first().filter { it.primaryMuscleGroupId in cardioGroupIds }
+    val muscleGroups = repository.muscleGroups.first()
+    return repository.exercises.first().filter { isCardioExercise(it, muscleGroups) }
 }
 
 @Composable

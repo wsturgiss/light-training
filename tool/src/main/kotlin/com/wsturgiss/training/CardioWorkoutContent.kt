@@ -32,14 +32,13 @@ import com.wsturgiss.training.model.TrackedField
 import com.wsturgiss.training.model.TrainingPreferences
 import com.wsturgiss.training.model.TrainingRepository
 import com.wsturgiss.training.model.distanceUnitFromStorage
+import com.wsturgiss.training.model.isCardioExercise
 import com.wsturgiss.training.model.trainingRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-private const val CARDIO_MUSCLE_GROUP_NAME = "Cardio"
 
 /** Computes pace only when both Pace and Distance are tracked and both inputs are positive. */
 internal fun computeCardioPace(
@@ -307,13 +306,9 @@ class CardioLogScreen(
     }
 }
 
-/** By group name, not a hardcoded id. */
 private suspend fun loadCardioExercises(repository: TrainingRepository): List<Exercise> {
-    val cardioGroupIds = repository.muscleGroups.first()
-        .filter { it.name.equals(CARDIO_MUSCLE_GROUP_NAME, ignoreCase = true) }
-        .map { it.id }
-        .toSet()
-    return repository.exercises.first().filter { it.primaryMuscleGroupId in cardioGroupIds }
+    val muscleGroups = repository.muscleGroups.first()
+    return repository.exercises.first().filter { isCardioExercise(it, muscleGroups) }
 }
 
 @Composable
