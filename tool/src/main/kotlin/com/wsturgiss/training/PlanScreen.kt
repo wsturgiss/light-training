@@ -27,7 +27,6 @@ import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.rememberKeyboardOptions
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
-import com.thelightphone.sdk.ui.LightFullscreenModal
 import com.thelightphone.sdk.ui.LightIcon
 import com.thelightphone.sdk.ui.LightIcons
 import com.thelightphone.sdk.ui.LightScrollView
@@ -56,30 +55,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicInteger
 
 private val weekFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d")
 private const val REORDER_ICON_SIZE_UNITS = 2f
 
-sealed class PlanMode {
-    data object Overview : PlanMode()
-
-    data object Edit : PlanMode()
-
-    data object SessionsPerWeek : PlanMode()
-
-    data class SlotDetail(val index: Int) : PlanMode()
-
-    /** [index] is null when adding a new slot. */
-    data class SlotName(val index: Int?) : PlanMode()
-}
-
 data class PlanUiState(
-    val mode: PlanMode = PlanMode.Overview,
     val loading: Boolean = true,
     val summary: PlanSummary? = null,
-    val errorModal: String? = null,
-    val wheelSession: Long = 0L,
 )
 
 class PlanViewModel(
@@ -90,6 +75,7 @@ class PlanViewModel(
     val uiState: StateFlow<PlanUiState> = _uiState.asStateFlow()
 
     private val saveLock = Mutex()
+    private val inFlightSaves = AtomicInteger(0)
 
     @Volatile
     private var saveRevision = 0L
@@ -104,11 +90,14 @@ class PlanViewModel(
     }
 
     private fun reload() {
+        val revision = saveRevision
         viewModelScope.launch(Dispatchers.IO) {
             saveLock.withLock {
                 repository.ensureSeeded()
-                val summary = repository.planSummary()
-                _uiState.update { it.copy(summary = summary, loading = false) }
+                if (inFlightSaves.get() == 0 && revision == saveRevision) {
+                    val summary = repository.planSummary()
+                    _uiState.update { it.copy(summary = summary, loading = false) }
+                }
             }
         }
     }
@@ -116,74 +105,50 @@ class PlanViewModel(
     private val plan: TrainingPlan? get() = _uiState.value.summary?.plan
     private val currentNextIndex: Int get() = _uiState.value.summary?.nextSlotIndex ?: 0
 
-    /** Opens the editor, creating the default plan first if none is saved. */
-    fun startEdit() {
-        val state = _uiState.value
-        if (state.loading) return
-        if (state.summary != null) {
-            setMode(PlanMode.Edit)
-            return
-        }
+    /** Creates the default plan if none is saved so the editor always opens with a plan. */
+    suspend fun ensurePlanExists(): Boolean = withContext(Dispatchers.IO) {
         val revision = ++saveRevision
-        viewModelScope.launch(Dispatchers.IO) {
-            saveLock.withLock {
+        inFlightSaves.incrementAndGet()
+        saveLock.withLock {
+            try {
                 if (repository.currentPlan() == null) {
                     repository.savePlan(TrainingPlan.default(System.currentTimeMillis()))
                 }
                 val summary = repository.planSummary()
                 if (revision == saveRevision) {
-                    _uiState.update { it.copy(summary = summary, mode = PlanMode.Edit) }
+                    _uiState.update { it.copy(summary = summary, loading = false) }
                 }
+                summary != null
+            } finally {
+                inFlightSaves.decrementAndGet()
             }
         }
-    }
-
-    fun backToOverview() = setMode(PlanMode.Overview)
-
-    fun backToEdit() = setMode(PlanMode.Edit)
-
-    fun startEditSessionsPerWeek() {
-        _uiState.update { it.copy(mode = PlanMode.SessionsPerWeek, wheelSession = it.wheelSession + 1) }
     }
 
     fun submitSessionsPerWeek(value: Int) {
         val plan = plan ?: return
         save(plan.withSessionsPerWeek(value), nextSlotIndex = currentNextIndex)
-        setMode(PlanMode.Edit)
     }
 
-    fun openSlot(index: Int) = setMode(PlanMode.SlotDetail(index))
-
-    fun startAddSlot() = setMode(PlanMode.SlotName(index = null))
-
-    fun startRenameSlot(index: Int) = setMode(PlanMode.SlotName(index))
-
-    fun cancelSlotName() {
-        val mode = _uiState.value.mode as? PlanMode.SlotName ?: return
-        setMode(mode.index?.let { PlanMode.SlotDetail(it) } ?: PlanMode.Edit)
-    }
-
-    fun submitSlotName(raw: CharSequence) {
-        val mode = _uiState.value.mode as? PlanMode.SlotName ?: return
-        val plan = plan ?: return
+    /** [index] is null when adding a new slot; returns an error message when validation fails. */
+    fun submitSlotName(index: Int?, raw: CharSequence): String? {
+        val plan = plan ?: return null
         val name = raw.toString().trim()
         if (name.isEmpty()) {
-            _uiState.update { it.copy(errorModal = "Please enter a name.") }
-            return
+            return "Please enter a name."
         }
-        if (mode.index == null) {
+        if (index == null) {
             val updated = plan.withSlotAdded(
                 slot = PlanSlot(name, PlanSlotKind.STRENGTH),
                 currentNextIndex = currentNextIndex,
                 now = System.currentTimeMillis(),
             )
             save(updated, nextSlotIndex = updated.rotationStartIndex)
-            setMode(PlanMode.Edit)
         } else {
-            val updated = plan.withSlotRenamed(mode.index, name)
+            val updated = plan.withSlotRenamed(index, name)
             save(updated, nextSlotIndex = currentNextIndex)
-            setMode(PlanMode.SlotDetail(mode.index))
         }
+        return null
     }
 
     fun toggleSlotKind(index: Int) {
@@ -200,7 +165,6 @@ class PlanViewModel(
         val plan = plan ?: return
         val updated = plan.withNextSlot(index = index, now = System.currentTimeMillis())
         save(updated, nextSlotIndex = updated.rotationStartIndex)
-        setMode(PlanMode.Edit)
     }
 
     fun moveSlot(index: Int, delta: Int) {
@@ -215,11 +179,11 @@ class PlanViewModel(
         save(updated, nextSlotIndex = updated.rotationStartIndex)
     }
 
-    fun deleteSlot(index: Int) {
-        val plan = plan ?: return
+    /** Removes the slot at [index], returning an error message if it is the last remaining slot. */
+    fun deleteSlot(index: Int): String? {
+        val plan = plan ?: return null
         if (plan.rotation.size <= 1) {
-            _uiState.update { it.copy(errorModal = "A plan needs at least one session in its rotation.") }
-            return
+            return "A plan needs at least one session in its rotation."
         }
         val updated = plan.withSlotDeleted(
             index = index,
@@ -227,15 +191,12 @@ class PlanViewModel(
             now = System.currentTimeMillis(),
         )
         save(updated, nextSlotIndex = updated.rotationStartIndex)
-        setMode(PlanMode.Edit)
-    }
-
-    fun dismissError() {
-        _uiState.update { it.copy(errorModal = null) }
+        return null
     }
 
     private fun save(plan: TrainingPlan, nextSlotIndex: Int) {
         val revision = ++saveRevision
+        inFlightSaves.incrementAndGet()
         _uiState.update { state ->
             state.copy(
                 summary = state.summary?.copy(
@@ -246,17 +207,17 @@ class PlanViewModel(
         }
         viewModelScope.launch(Dispatchers.IO) {
             saveLock.withLock {
-                repository.savePlan(plan)
-                val summary = repository.planSummary()
-                if (revision == saveRevision) {
-                    _uiState.update { it.copy(summary = summary) }
+                try {
+                    repository.savePlan(plan)
+                    val summary = repository.planSummary()
+                    if (revision == saveRevision) {
+                        _uiState.update { it.copy(summary = summary, loading = false) }
+                    }
+                } finally {
+                    inFlightSaves.decrementAndGet()
                 }
             }
         }
-    }
-
-    private fun setMode(mode: PlanMode) {
-        _uiState.update { it.copy(mode = mode) }
     }
 }
 
@@ -265,17 +226,135 @@ class PlanScreen(
 ) : LightScreen<Unit, PlanViewModel>(sealedActivity) {
 
     private val repository = lightContext.trainingRepository()
+    private var openingEdit = false
 
     override val viewModelClass: Class<PlanViewModel>
         get() = PlanViewModel::class.java
 
     override fun createViewModel(): PlanViewModel = PlanViewModel(repository)
 
+    private fun handleStartEdit() {
+        val state = viewModel.uiState.value
+        if (state.loading || openingEdit) return
+        if (state.summary != null) {
+            openEdit()
+            return
+        }
+        openingEdit = true
+        viewModel.viewModelScope.launch {
+            try {
+                if (viewModel.ensurePlanExists()) {
+                    openEdit()
+                }
+            } finally {
+                openingEdit = false
+            }
+        }
+    }
+
+    private fun openEdit() {
+        navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { editScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    val summary = state.summary
+                    if (summary != null) {
+                        PlanEditContent(
+                            summary = summary,
+                            onBack = { editScreen.goBack(null) },
+                            onEditSessionsPerWeek = { openSessionsPerWeek(editScreen) },
+                            onOpenSlot = { index -> openSlotDetail(editScreen, index) },
+                            onMoveSlot = viewModel::moveSlot,
+                            onAddSlot = { openSlotName(editScreen, index = null, initialName = "") },
+                        )
+                    }
+                }
+            },
+        )
+    }
+
+    private fun openSessionsPerWeek(editScreen: SubScreen<Unit>) {
+        val initial = viewModel.uiState.value.summary?.plan?.sessionsPerWeek ?: return
+        editScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { wheelScreen ->
+                    SessionsPerWeekContent(
+                        initial = initial,
+                        onConfirm = { value ->
+                            viewModel.submitSessionsPerWeek(value)
+                            wheelScreen.goBack(Unit)
+                        },
+                        onBack = { wheelScreen.goBack(null) },
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openSlotDetail(editScreen: SubScreen<Unit>, index: Int) {
+        editScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { detailScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    val summary = state.summary
+                    val slot = summary?.plan?.rotation?.getOrNull(index)
+                    if (summary != null && slot != null) {
+                        SlotDetailContent(
+                            slot = slot,
+                            isNext = summary.nextSlotIndex == index,
+                            onBack = { detailScreen.goBack(null) },
+                            onRename = { openSlotName(detailScreen, index = index, initialName = slot.name) },
+                            onToggleKind = { viewModel.toggleSlotKind(index) },
+                            onMakeNext = {
+                                viewModel.makeSlotNext(index)
+                                detailScreen.goBack(Unit)
+                            },
+                            onDelete = {
+                                val error = viewModel.deleteSlot(index)
+                                if (error != null) {
+                                    detailScreen.showErrorModal(error)
+                                } else {
+                                    detailScreen.goBack(Unit)
+                                }
+                            },
+                        )
+                    }
+                }
+            },
+        )
+    }
+
+    private fun openSlotName(parentScreen: SimpleLightScreen<*>, index: Int?, initialName: String) {
+        val fieldState = TextFieldState(initialName)
+        parentScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { nameScreen ->
+                    val keyboardOptionsFlow = rememberKeyboardOptions()
+                    LightTextInputEditor(
+                        title = if (index == null) "New session" else "Rename session",
+                        state = fieldState,
+                        keyboardOptionsFlow = keyboardOptionsFlow,
+                        onSubmit = { raw ->
+                            val error = viewModel.submitSlotName(index, raw)
+                            if (error != null) {
+                                nameScreen.showErrorModal(error)
+                            } else {
+                                nameScreen.goBack(Unit)
+                            }
+                        },
+                        onBack = { nameScreen.goBack(null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            },
+        )
+    }
+
     @Composable
     override fun Content() {
         val state by viewModel.uiState.collectAsState()
         val themeColors by LightThemeController.colors.collectAsState()
-        val keyboardOptionsFlow = rememberKeyboardOptions()
 
         LightTheme(colors = themeColors) {
             Box(
@@ -283,67 +362,11 @@ class PlanScreen(
                     .fillMaxSize()
                     .background(LightThemeTokens.colors.background),
             ) {
-                val summary = state.summary
-                when (val mode = state.mode) {
-                    PlanMode.Overview -> PlanOverviewContent(
-                        state = state,
-                        onBack = { goBack(Unit) },
-                        onEdit = viewModel::startEdit,
-                    )
-
-                    PlanMode.Edit -> if (summary != null) {
-                        PlanEditContent(
-                            summary = summary,
-                            onBack = viewModel::backToOverview,
-                            onEditSessionsPerWeek = viewModel::startEditSessionsPerWeek,
-                            onOpenSlot = viewModel::openSlot,
-                            onMoveSlot = viewModel::moveSlot,
-                            onAddSlot = viewModel::startAddSlot,
-                        )
-                    }
-
-                    PlanMode.SessionsPerWeek -> if (summary != null) {
-                        SessionsPerWeekContent(
-                            initial = summary.plan.sessionsPerWeek,
-                            sessionKey = state.wheelSession,
-                            onConfirm = viewModel::submitSessionsPerWeek,
-                            onBack = viewModel::backToEdit,
-                        )
-                    }
-
-                    is PlanMode.SlotDetail -> {
-                        val slot = summary?.plan?.rotation?.getOrNull(mode.index)
-                        if (summary != null && slot != null) {
-                            SlotDetailContent(
-                                slot = slot,
-                                isNext = summary.nextSlotIndex == mode.index,
-                                onBack = viewModel::backToEdit,
-                                onRename = { viewModel.startRenameSlot(mode.index) },
-                                onToggleKind = { viewModel.toggleSlotKind(mode.index) },
-                                onMakeNext = { viewModel.makeSlotNext(mode.index) },
-                                onDelete = { viewModel.deleteSlot(mode.index) },
-                            )
-                        }
-                    }
-
-                    is PlanMode.SlotName -> {
-                        val initialName = mode.index?.let { summary?.plan?.rotation?.getOrNull(it)?.name }.orEmpty()
-                        val fieldState = remember(mode) { TextFieldState(initialName) }
-                        LightTextInputEditor(
-                            title = if (mode.index == null) "New session" else "Rename session",
-                            state = fieldState,
-                            keyboardOptionsFlow = keyboardOptionsFlow,
-                            onSubmit = viewModel::submitSlotName,
-                            onBack = viewModel::cancelSlotName,
-                            singleLine = true,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-
-                state.errorModal?.let { message ->
-                    LightFullscreenModal(message = message, onClose = viewModel::dismissError)
-                }
+                PlanOverviewContent(
+                    state = state,
+                    onBack = { goBack(Unit) },
+                    onEdit = ::handleStartEdit,
+                )
             }
         }
     }
@@ -609,13 +632,12 @@ private fun SlotDetailContent(
 @Composable
 private fun SessionsPerWeekContent(
     initial: Int,
-    sessionKey: Any,
     onConfirm: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
     val range = TrainingPlan.MIN_SESSIONS_PER_WEEK..TrainingPlan.MAX_SESSIONS_PER_WEEK
-    var draftValue by remember(sessionKey) { mutableStateOf(initial.coerceIn(range)) }
-    val fieldState = remember(sessionKey) { TextFieldState(draftValue.toString()) }
+    var draftValue by remember { mutableStateOf(initial.coerceIn(range)) }
+    val fieldState = remember { TextFieldState(draftValue.toString()) }
     NudgeWheelEntryContent(
         title = "Sessions per week",
         fields = listOf(
