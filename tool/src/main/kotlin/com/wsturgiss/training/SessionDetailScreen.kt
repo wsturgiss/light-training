@@ -50,6 +50,8 @@ import com.wsturgiss.training.model.WeightUnit
 import com.wsturgiss.training.model.WorkoutSession
 import com.wsturgiss.training.model.trainingRepository
 import com.wsturgiss.training.model.weightUnitFromStorage
+import java.util.Locale
+import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -91,7 +93,7 @@ data class SessionDetailUiState(
     val exerciseLibrary: List<Exercise> = emptyList(),
     val muscleGroups: List<MuscleGroup> = emptyList(),
     val draftReps: Int = DEFAULT_REPS,
-    val draftWeightText: String = "",
+    val draftWeightKg: Double? = null,
     val errorModal: String? = null,
     // See AddSetContent's sessionKey.
     val addSetSession: Long = 0L,
@@ -144,13 +146,12 @@ class SessionDetailViewModel(
         val sets = _uiState.value.session?.exercises?.getOrNull(exerciseIndex)?.sets.orEmpty()
         val lastSet = sets.lastOrNull { it.status == SetStatus.LOGGED } ?: sets.lastOrNull()
         val prefillReps = lastSet?.reps ?: DEFAULT_REPS
-        val prefillWeightText = lastSet?.weightKg
-            ?.let { formatWeight(_uiState.value.weightUnit.fromKg(it)) } ?: ""
+        val prefillWeightKg = normalizeWeightKg(lastSet?.weightKg)
         _uiState.update {
             it.copy(
                 mode = SessionDetailMode.AddSet(exerciseIndex),
                 draftReps = prefillReps,
-                draftWeightText = prefillWeightText,
+                draftWeightKg = prefillWeightKg,
                 addSetSession = it.addSetSession + 1,
             )
         }
@@ -159,13 +160,11 @@ class SessionDetailViewModel(
     fun startEditSet(exerciseIndex: Int, setIndex: Int) {
         val set = _uiState.value.session?.exercises?.getOrNull(exerciseIndex)?.sets?.getOrNull(setIndex)
             ?: return
-        val prefillWeightText = set.weightKg
-            ?.let { formatWeight(_uiState.value.weightUnit.fromKg(it)) } ?: ""
         _uiState.update {
             it.copy(
                 mode = SessionDetailMode.AddSet(exerciseIndex, editingSetIndex = setIndex),
                 draftReps = set.reps,
-                draftWeightText = prefillWeightText,
+                draftWeightKg = normalizeWeightKg(set.weightKg),
                 addSetSession = it.addSetSession + 1,
             )
         }
@@ -175,21 +174,10 @@ class SessionDetailViewModel(
         _uiState.update { it.copy(mode = SessionDetailMode.Overview) }
     }
 
-    fun submitSet(reps: Int, rawWeight: CharSequence) {
+    fun submitSet(reps: Int, weightKg: Double?) {
         val mode = _uiState.value.mode as? SessionDetailMode.AddSet ?: return
         val exerciseIndex = mode.exerciseIndex
-        val trimmed = rawWeight.toString().trim()
-        val unit = _uiState.value.weightUnit
-        val weightKg: Double? = if (trimmed.isEmpty()) {
-            null
-        } else {
-            val parsed = trimmed.toDoubleOrNull()
-            if (parsed == null || parsed < 0) {
-                _uiState.update { it.copy(errorModal = "Please enter a valid weight, or leave blank for bodyweight.") }
-                return
-            }
-            unit.toKg(parsed)
-        }
+        val normalizedWeightKg = normalizeWeightKg(weightKg)
         val session = _uiState.value.session ?: return
         val updatedSession = if (mode.editingSetIndex != null) {
             val setIndex = mode.editingSetIndex
@@ -201,7 +189,7 @@ class SessionDetailViewModel(
                         exercise.copy(
                             sets = exercise.sets.mapIndexed { i, set ->
                                 if (i == setIndex) {
-                                    set.copy(reps = reps, weightKg = weightKg)
+                                    set.copy(reps = reps, weightKg = normalizedWeightKg)
                                 } else {
                                     set
                                 }
@@ -211,7 +199,7 @@ class SessionDetailViewModel(
                 },
             )
         } else {
-            val newSet = WeightSet(reps = reps, weightKg = weightKg, status = SetStatus.LOGGED)
+            val newSet = WeightSet(reps = reps, weightKg = normalizedWeightKg, status = SetStatus.LOGGED)
             session.copy(
                 exercises = session.exercises.mapIndexed { index, exercise ->
                     if (index == exerciseIndex) exercise.copy(sets = exercise.sets + newSet) else exercise
@@ -442,7 +430,7 @@ class SessionDetailScreen(
                         title = state.session?.exercises?.getOrNull(mode.exerciseIndex)?.name ?: "Add set",
                         weightUnit = state.weightUnit,
                         initialReps = state.draftReps,
-                        initialWeightText = state.draftWeightText,
+                        initialWeightKg = state.draftWeightKg,
                         onConfirm = viewModel::submitSet,
                         onBack = viewModel::cancelAddSet,
                         sessionKey = state.addSetSession,
@@ -1024,8 +1012,8 @@ private fun SetRow(
     }
 }
 
-private fun setRowLabel(number: Int, set: WeightSet, unit: WeightUnit): String {
-    val weightText = set.weightKg?.let { kg ->
+internal fun setRowLabel(number: Int, set: WeightSet, unit: WeightUnit): String {
+    val weightText = normalizeWeightKg(set.weightKg)?.let { kg ->
         val displayValue = unit.fromKg(kg)
         "${formatWeight(displayValue)} ${unit.displayName}"
     } ?: "bodyweight"
@@ -1038,5 +1026,11 @@ private fun muscleGroupSummary(exercise: LoggedWeightExercise): String {
     else "$primary, Also: ${exercise.secondaryMuscleGroups.joinToString(", ") { it.name }}"
 }
 
-private fun formatWeight(value: Double): String =
-    if (value == value.toLong().toDouble()) value.toLong().toString() else "%.1f".format(value)
+internal fun formatWeight(value: Double): String {
+    val roundedTenths = (value * 10.0).roundToLong()
+    return if (roundedTenths % 10L == 0L) {
+        (roundedTenths / 10L).toString()
+    } else {
+        "%.1f".format(Locale.US, roundedTenths / 10.0)
+    }
+}

@@ -20,6 +20,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.thelightphone.sdk.ui.LightText
 import com.thelightphone.sdk.ui.LightTextVariant
@@ -124,8 +126,33 @@ fun WheelNumberPicker(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                LightText(text = text, variant = LightTextVariant.Title)
+                LightText(
+                    text = text,
+                    variant = LightTextVariant.Title,
+                    maxLines = 1,
+                    modifier = Modifier.fitWidthToParent(),
+                )
             }
+        }
+    }
+}
+
+private fun Modifier.fitWidthToParent(): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+    val maxWidth = constraints.maxWidth
+    val width = placeable.width.coerceAtMost(maxWidth)
+    val scale = if (maxWidth > 0 && placeable.width > maxWidth) {
+        maxWidth.toFloat() / placeable.width.toFloat()
+    } else {
+        1f
+    }
+    layout(width, placeable.height) {
+        placeable.placeWithLayer(
+            x = (width - placeable.width) / 2,
+            y = 0,
+        ) {
+            scaleX = scale
+            scaleY = scale
         }
     }
 }
