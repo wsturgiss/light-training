@@ -46,7 +46,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.format.DateTimeFormatter
 import java.time.LocalDate
-import java.util.UUID
 
 private val dateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d")
 
@@ -88,22 +87,10 @@ class HomeScreenViewModel(
         reloadSessions()
     }
 
-    suspend fun createAndInsertNewSession(): String {
+    /** Returns null if the source was deleted meanwhile, falling back to an unsaved empty draft. */
+    suspend fun createAndInsertCopyOf(sourceId: String): String? {
         repository.ensureSeeded()
-        val session = WorkoutSession(
-            id = UUID.randomUUID().toString(),
-            name = "Workout ${LocalDate.now()}",
-            date = LocalDate.now(),
-            exercises = emptyList(),
-        )
-        repository.insertSession(session)
-        return session.id
-    }
-
-    /** Falls back to an empty session if the source was deleted meanwhile. */
-    suspend fun createAndInsertCopyOf(sourceId: String): String {
-        repository.ensureSeeded()
-        return repository.copySession(sourceId)?.id ?: createAndInsertNewSession()
+        return repository.copySession(sourceId)?.id
     }
 
     private fun reloadSessions() {
@@ -207,18 +194,20 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeSc
     }
 
     private fun startStrengthSession(choice: StrengthStartChoice) {
-        viewModel.viewModelScope.launch {
-            val sessionId = withContext(Dispatchers.IO) {
-                when (choice) {
-                    StrengthStartChoice.Empty -> viewModel.createAndInsertNewSession()
-                    is StrengthStartChoice.CopyOf -> viewModel.createAndInsertCopyOf(choice.sessionId)
+        when (choice) {
+            StrengthStartChoice.Empty -> openSessionDetail(sessionId = null)
+            is StrengthStartChoice.CopyOf -> {
+                viewModel.viewModelScope.launch {
+                    val sessionId = withContext(Dispatchers.IO) {
+                        viewModel.createAndInsertCopyOf(choice.sessionId)
+                    }
+                    openSessionDetail(sessionId)
                 }
             }
-            openSessionDetail(sessionId)
         }
     }
 
-    private fun openSessionDetail(sessionId: String) {
+    private fun openSessionDetail(sessionId: String?) {
         navigateTo(screenFactory = { SessionDetailScreen(it, sessionId) })
     }
 
