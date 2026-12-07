@@ -48,6 +48,7 @@ import com.wsturgiss.training.model.TrainingRepository
 import com.wsturgiss.training.model.WeightUnit
 import com.wsturgiss.training.model.distanceUnitFromStorage
 import com.wsturgiss.training.model.isCardio
+import com.wsturgiss.training.model.normalizeTrackedFields
 import com.wsturgiss.training.model.toggleTrackedField
 import com.wsturgiss.training.model.trainingRepository
 import com.wsturgiss.training.model.weightUnitFromStorage
@@ -102,7 +103,9 @@ data class SettingsUiState(
     val draftPrimaryMuscleGroupId: String? = null,
     val pendingPrimaryMuscleGroupId: String? = null,
     val draftSecondaryMuscleGroupIds: Set<String> = emptySet(),
+    val pendingSecondaryMuscleGroupIds: Set<String>? = null,
     val draftTrackedFields: Set<TrackedField> = emptySet(),
+    val pendingTrackedFields: Set<TrackedField>? = null,
     val weightUnit: WeightUnit = WeightUnit.KG,
     val distanceUnit: DistanceUnit = DistanceUnit.KM,
     val intervalSchemes: List<IntervalScheme> = emptyList(),
@@ -141,9 +144,56 @@ data class SettingsUiState(
         )
     }
 
-    internal fun toggleExerciseDetailTrackedField(field: TrackedField): SettingsUiState = copy(
-        draftTrackedFields = draftTrackedFields.toggleTrackedField(field),
+    internal fun beginEditExerciseDetailSecondaryGroups(): SettingsUiState = copy(
+        mode = SettingsMode.ExerciseDetailEditSecondaryGroups,
+        pendingSecondaryMuscleGroupIds = draftSecondaryMuscleGroupIds,
     )
+
+    internal fun togglePendingExerciseDetailSecondaryGroup(id: String): SettingsUiState {
+        if (id == draftPrimaryMuscleGroupId) return this
+        val current = pendingSecondaryMuscleGroupIds ?: draftSecondaryMuscleGroupIds
+        val updated = if (id in current) current - id else current + id
+        return copy(pendingSecondaryMuscleGroupIds = updated)
+    }
+
+    internal fun cancelEditExerciseDetailSecondaryGroups(): SettingsUiState = copy(
+        mode = SettingsMode.ExerciseDetail,
+        pendingSecondaryMuscleGroupIds = null,
+    )
+
+    internal fun confirmEditExerciseDetailSecondaryGroups(): SettingsUiState {
+        val base = pendingSecondaryMuscleGroupIds ?: draftSecondaryMuscleGroupIds
+        val secondaryIds = if (draftPrimaryMuscleGroupId != null) base - draftPrimaryMuscleGroupId else base
+        return copy(
+            mode = SettingsMode.ExerciseDetail,
+            draftSecondaryMuscleGroupIds = secondaryIds,
+            pendingSecondaryMuscleGroupIds = null,
+        )
+    }
+
+    internal fun beginEditExerciseDetailTrackedFields(): SettingsUiState = copy(
+        mode = SettingsMode.ExerciseDetailEditTrackedFields,
+        pendingTrackedFields = draftTrackedFields,
+    )
+
+    internal fun togglePendingExerciseDetailTrackedField(field: TrackedField): SettingsUiState {
+        val current = pendingTrackedFields ?: draftTrackedFields
+        return copy(pendingTrackedFields = current.toggleTrackedField(field))
+    }
+
+    internal fun cancelEditExerciseDetailTrackedFields(): SettingsUiState = copy(
+        mode = SettingsMode.ExerciseDetail,
+        pendingTrackedFields = null,
+    )
+
+    internal fun confirmEditExerciseDetailTrackedFields(): SettingsUiState {
+        val fields = (pendingTrackedFields ?: draftTrackedFields).normalizeTrackedFields()
+        return copy(
+            mode = SettingsMode.ExerciseDetail,
+            draftTrackedFields = fields,
+            pendingTrackedFields = null,
+        )
+    }
 
     internal fun validateRemoveMuscleGroup(group: MuscleGroup): String? = when {
         group.id == CARDIO_MUSCLE_GROUP_ID -> CARDIO_GROUP_PROTECTED_MESSAGE
@@ -279,7 +329,9 @@ class SettingsViewModel(
             draftPrimaryMuscleGroupId = null,
             pendingPrimaryMuscleGroupId = null,
             draftSecondaryMuscleGroupIds = emptySet(),
+            pendingSecondaryMuscleGroupIds = null,
             draftTrackedFields = emptySet(),
+            pendingTrackedFields = null,
         )
     }
 
@@ -290,12 +342,18 @@ class SettingsViewModel(
             draftPrimaryMuscleGroupId = exercise.primaryMuscleGroupId,
             pendingPrimaryMuscleGroupId = null,
             draftSecondaryMuscleGroupIds = exercise.secondaryMuscleGroupIds.toSet(),
+            pendingSecondaryMuscleGroupIds = null,
             draftTrackedFields = exercise.trackedFields,
+            pendingTrackedFields = null,
         )
     }
 
     fun backFromExerciseDetail() {
-        _uiState.value = _uiState.value.copy(pendingPrimaryMuscleGroupId = null)
+        _uiState.value = _uiState.value.copy(
+            pendingPrimaryMuscleGroupId = null,
+            pendingSecondaryMuscleGroupIds = null,
+            pendingTrackedFields = null,
+        )
     }
 
     fun submitExerciseName(rawName: CharSequence): String? {
@@ -395,31 +453,24 @@ class SettingsViewModel(
         return null
     }
 
-    fun toggleExerciseDetailSecondaryMuscleGroup(id: String) {
-        val state = _uiState.value
-        if (id == state.draftPrimaryMuscleGroupId) return
-        val exerciseId = state.draftExerciseId ?: return
-        val newSecondary = state.draftSecondaryMuscleGroupIds.let { ids ->
-            if (id in ids) ids - id else ids + id
-        }
-        val primaryId = state.draftPrimaryMuscleGroupId ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            repository.updateExercise(
-                id = exerciseId,
-                name = state.draftExerciseName,
-                primaryMuscleGroupId = primaryId,
-                secondaryMuscleGroupIds = newSecondary.toList(),
-                trackedFields = state.draftTrackedFields,
-            )
-        }
-        _uiState.value = state.copy(draftSecondaryMuscleGroupIds = newSecondary)
+    fun startEditExerciseDetailSecondaryGroups() {
+        _uiState.value = _uiState.value.beginEditExerciseDetailSecondaryGroups()
     }
 
-    fun toggleExerciseDetailTrackedField(field: TrackedField) {
+    fun cancelExerciseDetailEditSecondaryGroups() {
+        _uiState.value = _uiState.value.cancelEditExerciseDetailSecondaryGroups()
+    }
+
+    fun toggleExerciseDetailSecondaryMuscleGroup(id: String) {
+        _uiState.value = _uiState.value.togglePendingExerciseDetailSecondaryGroup(id)
+    }
+
+    fun confirmExerciseDetailSecondaryGroups() {
         val state = _uiState.value
         val exerciseId = state.draftExerciseId ?: return
-        val primaryId = state.draftPrimaryMuscleGroupId ?: return
-        val next = state.toggleExerciseDetailTrackedField(field)
+        val next = state.confirmEditExerciseDetailSecondaryGroups()
+        _uiState.value = next
+        val primaryId = next.draftPrimaryMuscleGroupId ?: return
         viewModelScope.launch(Dispatchers.IO) {
             repository.updateExercise(
                 id = exerciseId,
@@ -429,7 +480,35 @@ class SettingsViewModel(
                 trackedFields = next.draftTrackedFields,
             )
         }
+    }
+
+    fun startEditExerciseDetailTrackedFields() {
+        _uiState.value = _uiState.value.beginEditExerciseDetailTrackedFields()
+    }
+
+    fun cancelExerciseDetailEditTrackedFields() {
+        _uiState.value = _uiState.value.cancelEditExerciseDetailTrackedFields()
+    }
+
+    fun toggleExerciseDetailTrackedField(field: TrackedField) {
+        _uiState.value = _uiState.value.togglePendingExerciseDetailTrackedField(field)
+    }
+
+    fun confirmExerciseDetailTrackedFields() {
+        val state = _uiState.value
+        val exerciseId = state.draftExerciseId ?: return
+        val next = state.confirmEditExerciseDetailTrackedFields()
         _uiState.value = next
+        val primaryId = next.draftPrimaryMuscleGroupId ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.updateExercise(
+                id = exerciseId,
+                name = next.draftExerciseName,
+                primaryMuscleGroupId = primaryId,
+                secondaryMuscleGroupIds = next.draftSecondaryMuscleGroupIds.toList(),
+                trackedFields = next.draftTrackedFields,
+            )
+        }
     }
 
     suspend fun validateRemoveExerciseFromDetail(): String? {
@@ -745,8 +824,14 @@ class SettingsScreen(
                             viewModel.startEditExerciseDetailPrimaryGroup()
                             openExerciseDetailEditPrimaryGroup(detailScreen)
                         },
-                        onEditSecondaryGroups = { openExerciseDetailEditSecondaryGroups(detailScreen) },
-                        onEditTrackedFields = { openExerciseDetailEditTrackedFields(detailScreen) },
+                        onEditSecondaryGroups = {
+                            viewModel.startEditExerciseDetailSecondaryGroups()
+                            openExerciseDetailEditSecondaryGroups(detailScreen)
+                        },
+                        onEditTrackedFields = {
+                            viewModel.startEditExerciseDetailTrackedFields()
+                            openExerciseDetailEditTrackedFields(detailScreen)
+                        },
                         onDelete = {
                             if (checkingDelete) return@ExerciseDetailContent
                             checkingDelete = true
@@ -854,15 +939,21 @@ class SettingsScreen(
     private fun openExerciseDetailEditSecondaryGroups(detailScreen: SubScreen<Unit>) {
         detailScreen.navigateTo(
             screenFactory = { activity ->
-                SubScreen<Unit>(activity) { secondaryScreen ->
+                SubScreen<Unit>(
+                    sealedActivity = activity,
+                    onDismissWithoutResult = viewModel::cancelExerciseDetailEditSecondaryGroups,
+                ) { secondaryScreen ->
                     val state by viewModel.uiState.collectAsState()
                     MuscleGroupMultiSelectContent(
                         muscleGroups = state.muscleGroups,
                         primaryMuscleGroupId = state.draftPrimaryMuscleGroupId,
-                        selectedIds = state.draftSecondaryMuscleGroupIds,
+                        selectedIds = state.pendingSecondaryMuscleGroupIds ?: state.draftSecondaryMuscleGroupIds,
                         onBack = { secondaryScreen.goBack(null) },
                         onToggle = viewModel::toggleExerciseDetailSecondaryMuscleGroup,
-                        onDone = { secondaryScreen.goBack(Unit) },
+                        onDone = {
+                            viewModel.confirmExerciseDetailSecondaryGroups()
+                            secondaryScreen.goBack(Unit)
+                        },
                     )
                 }
             },
@@ -872,13 +963,19 @@ class SettingsScreen(
     private fun openExerciseDetailEditTrackedFields(detailScreen: SubScreen<Unit>) {
         detailScreen.navigateTo(
             screenFactory = { activity ->
-                SubScreen<Unit>(activity) { trackScreen ->
+                SubScreen<Unit>(
+                    sealedActivity = activity,
+                    onDismissWithoutResult = viewModel::cancelExerciseDetailEditTrackedFields,
+                ) { trackScreen ->
                     val state by viewModel.uiState.collectAsState()
                     TrackedFieldMultiSelectContent(
-                        selectedFields = state.draftTrackedFields,
+                        selectedFields = state.pendingTrackedFields ?: state.draftTrackedFields,
                         onBack = { trackScreen.goBack(null) },
                         onToggle = viewModel::toggleExerciseDetailTrackedField,
-                        onDone = { trackScreen.goBack(Unit) },
+                        onDone = {
+                            viewModel.confirmExerciseDetailTrackedFields()
+                            trackScreen.goBack(Unit)
+                        },
                     )
                 }
             },

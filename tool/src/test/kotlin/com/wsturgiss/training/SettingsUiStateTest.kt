@@ -97,46 +97,170 @@ class SettingsUiStateTest {
     }
 
     @Test
-    fun `enabling pace automatically enables distance in canonical order`() {
+    fun `cancelling secondary muscle groups edit preserves draft secondary groups`() {
+        val opened = benchPressDetailState().beginEditExerciseDetailSecondaryGroups()
+        assertEquals(SettingsMode.ExerciseDetailEditSecondaryGroups, opened.mode)
+        assertEquals(setOf("mg-triceps", "mg-shoulders"), opened.pendingSecondaryMuscleGroupIds)
+
+        val toggled = opened
+            .togglePendingExerciseDetailSecondaryGroup("mg-back")
+            .togglePendingExerciseDetailSecondaryGroup("mg-triceps")
+        assertEquals(setOf("mg-shoulders", "mg-back"), toggled.pendingSecondaryMuscleGroupIds)
+        assertEquals(setOf("mg-triceps", "mg-shoulders"), toggled.draftSecondaryMuscleGroupIds)
+
+        val cancelled = toggled.cancelEditExerciseDetailSecondaryGroups()
+        assertEquals(SettingsMode.ExerciseDetail, cancelled.mode)
+        assertNull(cancelled.pendingSecondaryMuscleGroupIds)
+        assertEquals(setOf("mg-triceps", "mg-shoulders"), cancelled.draftSecondaryMuscleGroupIds)
+
+        val reopened = cancelled.beginEditExerciseDetailSecondaryGroups()
+        assertEquals(setOf("mg-triceps", "mg-shoulders"), reopened.pendingSecondaryMuscleGroupIds)
+    }
+
+    @Test
+    fun `confirming secondary muscle groups commits staged additions and removals`() {
+        val confirmed = benchPressDetailState()
+            .beginEditExerciseDetailSecondaryGroups()
+            .togglePendingExerciseDetailSecondaryGroup("mg-back")
+            .togglePendingExerciseDetailSecondaryGroup("mg-triceps")
+            .confirmEditExerciseDetailSecondaryGroups()
+
+        assertEquals(SettingsMode.ExerciseDetail, confirmed.mode)
+        assertNull(confirmed.pendingSecondaryMuscleGroupIds)
+        assertEquals(setOf("mg-shoulders", "mg-back"), confirmed.draftSecondaryMuscleGroupIds)
+    }
+
+    @Test
+    fun `confirming empty secondary muscle groups clears draft while cancelling preserves it`() {
+        val clearedPending = benchPressDetailState()
+            .beginEditExerciseDetailSecondaryGroups()
+            .togglePendingExerciseDetailSecondaryGroup("mg-triceps")
+            .togglePendingExerciseDetailSecondaryGroup("mg-shoulders")
+        assertEquals(emptySet(), clearedPending.pendingSecondaryMuscleGroupIds)
+        assertEquals(setOf("mg-triceps", "mg-shoulders"), clearedPending.draftSecondaryMuscleGroupIds)
+
+        val cancelled = clearedPending.cancelEditExerciseDetailSecondaryGroups()
+        assertEquals(setOf("mg-triceps", "mg-shoulders"), cancelled.draftSecondaryMuscleGroupIds)
+
+        val confirmed = clearedPending.confirmEditExerciseDetailSecondaryGroups()
+        assertEquals(SettingsMode.ExerciseDetail, confirmed.mode)
+        assertNull(confirmed.pendingSecondaryMuscleGroupIds)
+        assertEquals(emptySet(), confirmed.draftSecondaryMuscleGroupIds)
+    }
+
+    @Test
+    fun `toggling primary muscle group as secondary is ignored`() {
+        val toggled = benchPressDetailState()
+            .beginEditExerciseDetailSecondaryGroups()
+            .togglePendingExerciseDetailSecondaryGroup("mg-chest")
+
+        assertEquals(setOf("mg-triceps", "mg-shoulders"), toggled.pendingSecondaryMuscleGroupIds)
+    }
+
+    @Test
+    fun `cancelling tracked fields edit discards staged changes including pace-distance cascade`() {
+        val initial = SettingsUiState(
+            mode = SettingsMode.ExerciseDetail,
+            draftExerciseId = "running",
+            draftExerciseName = "Running",
+            draftPrimaryMuscleGroupId = CARDIO_MUSCLE_GROUP_ID,
+            draftTrackedFields = setOf(TrackedField.DISTANCE),
+        )
+
+        val toggledOn = initial
+            .beginEditExerciseDetailTrackedFields()
+            .togglePendingExerciseDetailTrackedField(TrackedField.PACE)
+        assertEquals(SettingsMode.ExerciseDetailEditTrackedFields, toggledOn.mode)
+        assertEquals(setOf(TrackedField.DISTANCE, TrackedField.PACE), toggledOn.pendingTrackedFields)
+        assertEquals(setOf(TrackedField.DISTANCE), toggledOn.draftTrackedFields)
+
+        val cancelledOn = toggledOn.cancelEditExerciseDetailTrackedFields()
+        assertEquals(SettingsMode.ExerciseDetail, cancelledOn.mode)
+        assertNull(cancelledOn.pendingTrackedFields)
+        assertEquals(setOf(TrackedField.DISTANCE), cancelledOn.draftTrackedFields)
+
+        val withBoth = initial.copy(draftTrackedFields = setOf(TrackedField.DISTANCE, TrackedField.PACE))
+        val toggledOff = withBoth
+            .beginEditExerciseDetailTrackedFields()
+            .togglePendingExerciseDetailTrackedField(TrackedField.DISTANCE)
+        assertEquals(emptySet(), toggledOff.pendingTrackedFields)
+        assertEquals(setOf(TrackedField.DISTANCE, TrackedField.PACE), toggledOff.draftTrackedFields)
+
+        val cancelledOff = toggledOff.cancelEditExerciseDetailTrackedFields()
+        assertEquals(SettingsMode.ExerciseDetail, cancelledOff.mode)
+        assertNull(cancelledOff.pendingTrackedFields)
+        assertEquals(setOf(TrackedField.DISTANCE, TrackedField.PACE), cancelledOff.draftTrackedFields)
+
+        val reopened = cancelledOff.beginEditExerciseDetailTrackedFields()
+        assertEquals(setOf(TrackedField.DISTANCE, TrackedField.PACE), reopened.pendingTrackedFields)
+    }
+
+    @Test
+    fun `enabling pace automatically enables distance in canonical order and commits on confirm`() {
         val state = SettingsUiState(
-            mode = SettingsMode.ExerciseDetailEditTrackedFields,
+            mode = SettingsMode.ExerciseDetail,
             draftExerciseId = "rowing",
             draftExerciseName = "Rowing",
-            draftPrimaryMuscleGroupId = "cardio",
+            draftPrimaryMuscleGroupId = CARDIO_MUSCLE_GROUP_ID,
             draftTrackedFields = emptySet(),
         )
 
-        val updated = state.toggleExerciseDetailTrackedField(TrackedField.PACE)
-        assertEquals(setOf(TrackedField.DISTANCE, TrackedField.PACE), updated.draftTrackedFields)
-        assertEquals(listOf(TrackedField.DISTANCE, TrackedField.PACE), updated.draftTrackedFields.toList())
+        val pending = state
+            .beginEditExerciseDetailTrackedFields()
+            .togglePendingExerciseDetailTrackedField(TrackedField.PACE)
+        assertEquals(setOf(TrackedField.DISTANCE, TrackedField.PACE), pending.pendingTrackedFields)
+        assertEquals(listOf(TrackedField.DISTANCE, TrackedField.PACE), pending.pendingTrackedFields?.toList())
+        assertEquals(emptySet(), pending.draftTrackedFields)
+
+        val confirmed = pending.confirmEditExerciseDetailTrackedFields()
+        assertEquals(SettingsMode.ExerciseDetail, confirmed.mode)
+        assertNull(confirmed.pendingTrackedFields)
+        assertEquals(setOf(TrackedField.DISTANCE, TrackedField.PACE), confirmed.draftTrackedFields)
+        assertEquals(listOf(TrackedField.DISTANCE, TrackedField.PACE), confirmed.draftTrackedFields.toList())
     }
 
     @Test
-    fun `disabling distance automatically disables pace`() {
+    fun `disabling distance automatically disables pace and commits on confirm`() {
         val state = SettingsUiState(
-            mode = SettingsMode.ExerciseDetailEditTrackedFields,
+            mode = SettingsMode.ExerciseDetail,
             draftExerciseId = "running",
             draftExerciseName = "Running",
-            draftPrimaryMuscleGroupId = "cardio",
+            draftPrimaryMuscleGroupId = CARDIO_MUSCLE_GROUP_ID,
             draftTrackedFields = setOf(TrackedField.DISTANCE, TrackedField.PACE),
         )
 
-        val updated = state.toggleExerciseDetailTrackedField(TrackedField.DISTANCE)
-        assertEquals(emptySet(), updated.draftTrackedFields)
+        val pending = state
+            .beginEditExerciseDetailTrackedFields()
+            .togglePendingExerciseDetailTrackedField(TrackedField.DISTANCE)
+        assertEquals(emptySet(), pending.pendingTrackedFields)
+        assertEquals(setOf(TrackedField.DISTANCE, TrackedField.PACE), pending.draftTrackedFields)
+
+        val confirmed = pending.confirmEditExerciseDetailTrackedFields()
+        assertEquals(SettingsMode.ExerciseDetail, confirmed.mode)
+        assertNull(confirmed.pendingTrackedFields)
+        assertEquals(emptySet(), confirmed.draftTrackedFields)
     }
 
     @Test
-    fun `disabling pace keeps distance enabled`() {
+    fun `disabling pace keeps distance enabled and commits on confirm`() {
         val state = SettingsUiState(
-            mode = SettingsMode.ExerciseDetailEditTrackedFields,
+            mode = SettingsMode.ExerciseDetail,
             draftExerciseId = "running",
             draftExerciseName = "Running",
-            draftPrimaryMuscleGroupId = "cardio",
+            draftPrimaryMuscleGroupId = CARDIO_MUSCLE_GROUP_ID,
             draftTrackedFields = setOf(TrackedField.DISTANCE, TrackedField.PACE),
         )
 
-        val updated = state.toggleExerciseDetailTrackedField(TrackedField.PACE)
-        assertEquals(setOf(TrackedField.DISTANCE), updated.draftTrackedFields)
+        val pending = state
+            .beginEditExerciseDetailTrackedFields()
+            .togglePendingExerciseDetailTrackedField(TrackedField.PACE)
+        assertEquals(setOf(TrackedField.DISTANCE), pending.pendingTrackedFields)
+        assertEquals(setOf(TrackedField.DISTANCE, TrackedField.PACE), pending.draftTrackedFields)
+
+        val confirmed = pending.confirmEditExerciseDetailTrackedFields()
+        assertEquals(SettingsMode.ExerciseDetail, confirmed.mode)
+        assertNull(confirmed.pendingTrackedFields)
+        assertEquals(setOf(TrackedField.DISTANCE), confirmed.draftTrackedFields)
     }
 
     @Test
