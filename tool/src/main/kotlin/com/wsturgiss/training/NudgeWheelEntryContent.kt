@@ -11,9 +11,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import com.thelightphone.sdk.ui.LightBarButton
@@ -21,8 +31,11 @@ import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.LightIcons
 import com.thelightphone.sdk.ui.LightText
 import com.thelightphone.sdk.ui.LightTextVariant
+import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
+
+private const val DISABLED_ICON_ALPHA = 0.35f
 
 /** [onWheelValueChange] should keep [fieldState] in sync; callers read it at confirm. */
 class NudgeFieldConfig(
@@ -60,7 +73,7 @@ fun NudgeWheelEntryContent(
             leftButton = LightBarButton.LightIcon(
                 icon = LightIcons.BACK,
                 onClick = onBack,
-                contentDescription = "Cancel",
+                contentDescription = if (timerControls?.isRunning == true) "Back" else "Cancel",
             ),
             center = LightTopBarCenter.Text(title),
         )
@@ -222,17 +235,19 @@ fun DurationNudgeEntryContent(
     )
 }
 
-/** [tenths] is the display-unit distance times 10 (105 = "10.5"). */
+internal fun normalizeDistanceTenths(tenths: Int): Int? = tenths.takeIf { it > 0 }
+
+/** [initialTenths] is the display-unit distance times 10 (105 = "10.5"), or null when unset. */
 @Composable
 fun DistanceNudgeEntryContent(
     title: String,
-    tenths: Int,
-    onTenthsChange: (Int) -> Unit,
-    onDone: () -> Unit,
+    initialTenths: Int?,
+    onConfirm: (Int?) -> Unit,
     onBack: () -> Unit,
 ) {
-    val whole = tenths / 10
-    val fraction = tenths % 10
+    var draftTenths by remember(initialTenths) { mutableStateOf(initialTenths ?: 0) }
+    val whole = draftTenths / 10
+    val fraction = draftTenths % 10
     val wholeFieldState = rememberTextFieldState(whole.toString())
     val fractionFieldState = rememberTextFieldState(fraction.toString())
 
@@ -244,7 +259,7 @@ fun DistanceNudgeEntryContent(
                 fieldState = wholeFieldState,
                 wheelRange = 0..99,
                 wheelValue = whole,
-                onWheelValueChange = { onTenthsChange(it * 10 + fraction) },
+                onWheelValueChange = { draftTenths = it * 10 + fraction },
                 wheelFormat = { it.toString() },
             ),
             NudgeFieldConfig(
@@ -252,7 +267,7 @@ fun DistanceNudgeEntryContent(
                 fieldState = fractionFieldState,
                 wheelRange = 0..9,
                 wheelValue = fraction,
-                onWheelValueChange = { onTenthsChange(whole * 10 + it) },
+                onWheelValueChange = { draftTenths = whole * 10 + it },
                 wheelWraps = true,
                 wheelFormat = { it.toString() },
             ),
@@ -260,8 +275,47 @@ fun DistanceNudgeEntryContent(
         showFieldSeparators = true,
         centeredLabel = "Distance",
         fieldSeparator = ".",
-        onConfirm = onDone,
+        onConfirm = { onConfirm(normalizeDistanceTenths(draftTenths)) },
         onBack = onBack,
+    )
+}
+
+private class TintedPainter(
+    private val delegate: Painter,
+    private val tint: Color,
+) : Painter() {
+    override val intrinsicSize: Size get() = delegate.intrinsicSize
+
+    override fun DrawScope.onDraw() {
+        with(delegate) {
+            draw(size = size, colorFilter = ColorFilter.tint(tint))
+        }
+    }
+}
+
+/** Renders [LightIcons.ACCEPT] dimmed when [ready] is false while keeping [onClick] active for feedback. */
+@Composable
+internal fun acceptBarButton(
+    ready: Boolean,
+    contentDescription: String,
+    onClick: (() -> Unit)?,
+): LightBarButton {
+    if (ready) {
+        return LightBarButton.LightIcon(
+            icon = LightIcons.ACCEPT,
+            onClick = onClick,
+            contentDescription = contentDescription,
+        )
+    }
+    val basePainter = painterResource(LightIcons.ACCEPT.drawableResource)
+    val dimmedTint = LightThemeTokens.colors.content.copy(alpha = DISABLED_ICON_ALPHA)
+    val dimmedPainter = remember(basePainter, dimmedTint) {
+        TintedPainter(delegate = basePainter, tint = dimmedTint)
+    }
+    return LightBarButton.Icon(
+        painter = dimmedPainter,
+        onClick = onClick,
+        contentDescription = contentDescription,
     )
 }
 
