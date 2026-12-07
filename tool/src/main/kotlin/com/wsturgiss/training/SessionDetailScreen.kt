@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -345,6 +345,12 @@ class SessionDetailScreen(
 
     private var navigatingBack = false
 
+    /**
+     * Owned by the screen so the Exercises list keeps its position while [Content] is out of
+     * composition under a [SubScreen] (Add set, Edit set, Delete set).
+     */
+    private val overviewScrollState = ScrollState(0)
+
     override val viewModelClass: Class<SessionDetailViewModel>
         get() = SessionDetailViewModel::class.java
 
@@ -487,6 +493,7 @@ class SessionDetailScreen(
             ) {
                 SessionOverviewContent(
                     state = state,
+                    scrollState = overviewScrollState,
                     onBack = {
                         if (!navigatingBack) {
                             navigatingBack = true
@@ -535,6 +542,7 @@ class SessionDetailScreen(
 @Composable
 private fun SessionOverviewContent(
     state: SessionDetailUiState,
+    scrollState: ScrollState,
     onBack: () -> Unit,
     onAddSet: (Int) -> Unit,
     onEditSet: (Int, Int) -> Unit,
@@ -546,7 +554,6 @@ private fun SessionOverviewContent(
     onScrolledToLatestExercise: () -> Unit,
 ) {
     val session = state.session
-    val scrollState = rememberScrollState()
 
     LaunchedEffect(state.scrollToLatestExercise) {
         if (state.scrollToLatestExercise) {
