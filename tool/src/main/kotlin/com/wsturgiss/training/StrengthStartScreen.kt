@@ -195,7 +195,7 @@ private fun TemplateRow(session: WorkoutSession, onClick: () -> Unit) {
     }
 }
 
-private fun templateSummary(session: WorkoutSession): String {
+internal fun templateSummary(session: WorkoutSession): String {
     val exercises = session.exercises.size
     val sets = session.totalSets
     return "$exercises ${plural(exercises, "exercise")} · $sets ${plural(sets, "set")}"

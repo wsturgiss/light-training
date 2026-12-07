@@ -126,6 +126,12 @@ internal interface WorkoutSessionDao {
     @Query("DELETE FROM exercise_sets WHERE logged_exercise_id IN (SELECT id FROM logged_exercises WHERE session_id = :sessionId)")
     suspend fun deleteSetsForSession(sessionId: String)
 
+    @Query(
+        "DELETE FROM exercise_sets WHERE status = :status AND logged_exercise_id IN " +
+            "(SELECT id FROM logged_exercises WHERE session_id = :sessionId)",
+    )
+    suspend fun deleteSetsForSessionByStatus(sessionId: String, status: String)
+
     @Query("DELETE FROM logged_exercises WHERE session_id = :sessionId")
     suspend fun deleteExercisesForSession(sessionId: String)
 
@@ -142,6 +148,12 @@ internal interface WorkoutSessionDao {
             "updated_at = :completedAt WHERE id = :id",
     )
     suspend fun markCompleted(id: String, completedAt: Long)
+
+    @Transaction
+    suspend fun completeSessionDroppingSuggested(id: String, completedAt: Long) {
+        deleteSetsForSessionByStatus(id, SetStatus.SUGGESTED.name)
+        markCompleted(id, completedAt)
+    }
 
     @Transaction
     suspend fun insertFullSession(

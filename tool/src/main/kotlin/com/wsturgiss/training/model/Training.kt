@@ -94,7 +94,35 @@ data class WorkoutSession(
         get() = exercises.map { it.muscleGroup }.distinct()
 
     val totalSets: Int
-        get() = exercises.sumOf { it.sets.size }
+        get() = exercises.sumOf { exercise -> exercise.sets.count { it.status == SetStatus.LOGGED } }
+
+    /** Drops unconfirmed [SetStatus.SUGGESTED] sets from every exercise. */
+    fun withoutSuggestedSets(): WorkoutSession = copy(
+        exercises = exercises.map { exercise ->
+            exercise.copy(sets = exercise.sets.filter { it.status == SetStatus.LOGGED })
+        },
+    )
+
+    /** Copies exercises and [SetStatus.LOGGED] sets as [SetStatus.SUGGESTED] for a new workout. */
+    fun toTemplateCopy(
+        id: String,
+        date: LocalDate,
+        createdAt: Long,
+    ): WorkoutSession = copy(
+        id = id,
+        name = "Workout $date",
+        date = date,
+        createdAt = createdAt,
+        updatedAt = createdAt,
+        completedAt = null,
+        exercises = exercises.map { exercise ->
+            exercise.copy(
+                sets = exercise.sets
+                    .filter { it.status == SetStatus.LOGGED }
+                    .map { set -> set.copy(status = SetStatus.SUGGESTED) },
+            )
+        },
+    )
 }
 
 data class CardioSession(
