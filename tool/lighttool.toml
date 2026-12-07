@@ -1,8 +1,8 @@
 [tool]
 id = "com.wsturgiss.training"
 label = "Training"
-versionCode = 8
-versionName = "0.3.0"
+versionCode = 9
+versionName = "0.3.1"
 permissions = []   # the tool's own code needs none (SDK libraries still merge in INTERNET, CAMERA, ...)
 capabilities = ["tool-manager-provider"]   # LightOS backup export of sessions/ (see tool/PERSISTENCE.md)
 orientation = "portrait"
