@@ -33,6 +33,7 @@ import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
 import com.wsturgiss.training.model.CardioSession
 import com.wsturgiss.training.model.DistanceUnit
+import com.wsturgiss.training.model.PlanSummary
 import com.wsturgiss.training.model.TrainingPreferences
 import com.wsturgiss.training.model.TrainingRepository
 import com.wsturgiss.training.model.WorkoutSession
@@ -73,6 +74,8 @@ class HomeScreenViewModel(
 
     val activities = MutableStateFlow<List<LoggedActivity>>(emptyList())
     val distanceUnit = MutableStateFlow(DistanceUnit.KM)
+    val planSummary = MutableStateFlow<PlanSummary?>(null)
+    val planLoaded = MutableStateFlow(false)
 
     init {
         reloadSessions()
@@ -116,6 +119,8 @@ class HomeScreenViewModel(
             }
             activities.value = (weightSessions + cardioSessions)
                 .sortedWith(compareByDescending<LoggedActivity> { it.date }.thenByDescending { it.createdAt })
+            planSummary.value = repository.planSummary()
+            planLoaded.value = true
         }
     }
 }
@@ -134,6 +139,8 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeSc
     override fun Content() {
         val activities by viewModel.activities.collectAsState()
         val distanceUnit by viewModel.distanceUnit.collectAsState()
+        val planSummary by viewModel.planSummary.collectAsState()
+        val planLoaded by viewModel.planLoaded.collectAsState()
         val themeColors by LightThemeController.colors.collectAsState()
 
         LightTheme(colors = themeColors) {
@@ -145,6 +152,10 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeSc
                 LightTopBar(
                     center = LightTopBarCenter.Text("Training Sessions"),
                 )
+
+                if (planLoaded) {
+                    PlanSummaryRow(summary = planSummary, onClick = ::openPlan)
+                }
 
                 Column(modifier = Modifier.weight(1f)) {
                     if (activities.isEmpty()) {
@@ -202,6 +213,10 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeSc
         }
     }
 
+    private fun openPlan() {
+        navigateTo(screenFactory = { PlanScreen(it) })
+    }
+
     private fun openSettings() {
         navigateTo(screenFactory = { SettingsScreen(it) })
     }
@@ -224,6 +239,28 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeSc
 
     private fun openCardioSessionDetail(session: CardioSession) {
         navigateTo(screenFactory = { CardioSessionDetailScreen(it, session.id) })
+    }
+}
+
+@Composable
+private fun PlanSummaryRow(summary: PlanSummary?, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .lightClickable(onClick = onClick)
+            .padding(horizontal = 1f.gridUnitsAsDp(), vertical = 8.dp),
+    ) {
+        if (summary == null) {
+            LightText(text = "Set a weekly plan", variant = LightTextVariant.Detail, lighten = true)
+        } else {
+            LightText(text = "Next: ${summary.nextSlot.name}", variant = LightTextVariant.Copy)
+            LightText(
+                text = "This week: ${summary.thisWeek.sessions}/${summary.plan.sessionsPerWeek}",
+                variant = LightTextVariant.Detail,
+                lighten = true,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
     }
 }
 
