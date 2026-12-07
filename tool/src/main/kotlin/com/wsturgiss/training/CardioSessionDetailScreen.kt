@@ -71,16 +71,17 @@ data class CardioSessionDetailUiState(
     val displayPace: String?
         get() {
             val current = session ?: return null
-            if (current.pace == null) return null
+            if (TrackedField.PACE !in trackedFields || current.pace == null) return null
             return formatPaceFromKm(current.durationSeconds, current.distanceKm, distanceUnit) ?: current.pace
         }
 
     val draftPace: String?
-        get() {
-            val duration = draftDurationSeconds?.takeIf { it > 0 } ?: return null
-            val tenths = draftDistanceTenths?.takeIf { it > 0 } ?: return null
-            return formatPace(duration, tenths / 10.0, distanceUnit.displayName)
-        }
+        get() = computeCardioPace(
+            trackedFields = trackedFields,
+            durationSeconds = draftDurationSeconds,
+            distanceTenths = draftDistanceTenths,
+            distanceUnit = distanceUnit,
+        )
 
     val canSaveEdit: Boolean get() = (draftDurationSeconds ?: 0) > 0
     val isManaging: Boolean get() = mode == CardioDetailMode.MANAGE
@@ -442,7 +443,7 @@ private fun EditCardioSessionContent(
                     onClick = onEditDistance,
                 )
             }
-            if (TrackedField.PACE in state.trackedFields) {
+            if (TrackedField.PACE in state.trackedFields && TrackedField.DISTANCE in state.trackedFields) {
                 DetailRow(label = "Pace", value = state.draftPace ?: "Add duration and distance to see pace")
             }
         }

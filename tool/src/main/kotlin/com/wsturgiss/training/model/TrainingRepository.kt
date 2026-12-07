@@ -364,7 +364,8 @@ private fun ExerciseEntity.toModel(): Exercise = Exercise(
         .map { it.trim() }
         .filter { it.isNotEmpty() }
         .mapNotNull { fieldName -> TrackedField.entries.firstOrNull { it.name == fieldName } }
-        .toSet(),
+        .toSet()
+        .normalizeTrackedFields(),
 )
 
 private fun Exercise.toEntity(): ExerciseEntity = ExerciseEntity(
@@ -372,7 +373,7 @@ private fun Exercise.toEntity(): ExerciseEntity = ExerciseEntity(
     name = name,
     primaryMuscleGroupId = primaryMuscleGroupId,
     secondaryMuscleGroupIds = secondaryMuscleGroupIds.joinToString(","),
-    trackedFields = trackedFields.joinToString(",") { it.name },
+    trackedFields = trackedFields.normalizeTrackedFields().joinToString(",") { it.name },
 )
 
 private fun IntervalPresetEntity.toModel(): IntervalScheme = IntervalScheme(

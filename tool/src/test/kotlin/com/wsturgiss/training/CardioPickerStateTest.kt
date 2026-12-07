@@ -1,6 +1,9 @@
 package com.wsturgiss.training
 
+import com.wsturgiss.training.model.CardioSession
 import com.wsturgiss.training.model.DistanceUnit
+import com.wsturgiss.training.model.TrackedField
+import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -161,11 +164,86 @@ class CardioPickerStateTest {
         assertNull(zeroDistance.draftPace)
 
         val valid = CardioSessionDetailUiState(
+            trackedFields = setOf(TrackedField.DISTANCE, TrackedField.PACE),
             draftDurationSeconds = 300,
             draftDistanceTenths = 10,
             distanceUnit = DistanceUnit.KM,
         )
         assertTrue(valid.canSaveEdit)
         assertEquals("5:00 / km", valid.draftPace)
+    }
+
+    @Test
+    fun `CardioSessionDetailUiState omits draftPace and displayPace when pace is not tracked`() {
+        val distanceOnly = CardioSessionDetailUiState(
+            session = CardioSession(
+                id = "s-1",
+                exerciseId = "running",
+                date = LocalDate.of(2026, 12, 6),
+                durationSeconds = 300,
+                distanceKm = 1.0,
+                pace = "5:00 / km",
+            ),
+            trackedFields = setOf(TrackedField.DISTANCE),
+            draftDurationSeconds = 300,
+            draftDistanceTenths = 10,
+            distanceUnit = DistanceUnit.KM,
+        )
+        assertNull(distanceOnly.draftPace)
+        assertNull(distanceOnly.displayPace)
+    }
+
+    @Test
+    fun `computeCardioPace requires both pace and distance tracked and positive inputs`() {
+        assertNull(
+            computeCardioPace(
+                trackedFields = setOf(TrackedField.DISTANCE),
+                durationSeconds = 300,
+                distanceTenths = 10,
+                distanceUnit = DistanceUnit.KM,
+            ),
+        )
+        assertNull(
+            computeCardioPace(
+                trackedFields = setOf(TrackedField.PACE),
+                durationSeconds = 300,
+                distanceTenths = 10,
+                distanceUnit = DistanceUnit.KM,
+            ),
+        )
+        assertNull(
+            computeCardioPace(
+                trackedFields = setOf(TrackedField.DISTANCE, TrackedField.PACE),
+                durationSeconds = 300,
+                distanceTenths = null,
+                distanceUnit = DistanceUnit.KM,
+            ),
+        )
+        assertNull(
+            computeCardioPace(
+                trackedFields = setOf(TrackedField.DISTANCE, TrackedField.PACE),
+                durationSeconds = 0,
+                distanceTenths = 10,
+                distanceUnit = DistanceUnit.KM,
+            ),
+        )
+        assertEquals(
+            "5:00 / km",
+            computeCardioPace(
+                trackedFields = setOf(TrackedField.DISTANCE, TrackedField.PACE),
+                durationSeconds = 300,
+                distanceTenths = 10,
+                distanceUnit = DistanceUnit.KM,
+            ),
+        )
+        assertEquals(
+            "8:00 / mi",
+            computeCardioPace(
+                trackedFields = setOf(TrackedField.DISTANCE, TrackedField.PACE),
+                durationSeconds = 480,
+                distanceTenths = 10,
+                distanceUnit = DistanceUnit.MI,
+            ),
+        )
     }
 }
