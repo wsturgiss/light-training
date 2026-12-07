@@ -48,6 +48,19 @@ private enum class CardioMode { SELECT_EXERCISE, LOG }
 
 private enum class LogField { DURATION, DISTANCE }
 
+/** Computes pace only when both Pace and Distance are tracked and both inputs are positive. */
+internal fun computeCardioPace(
+    trackedFields: Set<TrackedField>,
+    durationSeconds: Int?,
+    distanceTenths: Int?,
+    distanceUnit: DistanceUnit,
+): String? {
+    if (TrackedField.PACE !in trackedFields || TrackedField.DISTANCE !in trackedFields) return null
+    val duration = durationSeconds?.takeIf { it > 0 } ?: return null
+    val tenths = distanceTenths?.takeIf { it > 0 } ?: return null
+    return formatPace(duration, tenths / 10.0, distanceUnit.displayName)
+}
+
 internal data class CardioDurationState(
     val durationSeconds: Int? = null,
     val isTimerRunning: Boolean = false,
@@ -169,14 +182,25 @@ class CardioWorkoutScreen(
             val exercise = selectedExercise ?: return
             val duration = durationState.durationSeconds?.takeIf { it > 0 } ?: return
             if (durationState.isTimerRunning || isSaving) return
+            val distanceKm = if (TrackedField.DISTANCE in exercise.trackedFields) {
+                distanceTenths?.takeIf { it > 0 }?.let { distanceUnit.toKm(it / 10.0) }
+            } else {
+                null
+            }
+            val pace = computeCardioPace(
+                trackedFields = exercise.trackedFields,
+                durationSeconds = duration,
+                distanceTenths = distanceTenths,
+                distanceUnit = distanceUnit,
+            )
             isSaving = true
             coroutineScope.launch {
                 withContext(Dispatchers.IO) {
                     repository.insertCardioSession(
                         exerciseId = exercise.id,
                         durationSeconds = duration,
-                        distanceKm = distanceTenths?.let { distanceUnit.toKm(it / 10.0) },
-                        pace = distanceTenths?.let { formatPace(duration, it / 10.0, distanceUnit.displayName) },
+                        distanceKm = distanceKm,
+                        pace = pace,
                     )
                 }
                 goBack(Unit)
@@ -330,12 +354,13 @@ private fun LogResultsContent(
                     onClick = onEditDistance,
                 )
             }
-            if (TrackedField.PACE in trackedFields) {
-                val pace = if (durationSeconds != null && durationSeconds > 0 && distanceTenths != null && distanceTenths > 0) {
-                    formatPace(durationSeconds, distanceTenths / 10.0, distanceUnit.displayName)
-                } else {
-                    null
-                }
+            if (TrackedField.PACE in trackedFields && TrackedField.DISTANCE in trackedFields) {
+                val pace = computeCardioPace(
+                    trackedFields = trackedFields,
+                    durationSeconds = durationSeconds,
+                    distanceTenths = distanceTenths,
+                    distanceUnit = distanceUnit,
+                )
                 DetailRow(label = "Pace", value = pace ?: "Add duration and distance to see pace")
             }
         }

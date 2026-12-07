@@ -48,6 +48,7 @@ import com.wsturgiss.training.model.TrainingPreferences
 import com.wsturgiss.training.model.TrainingRepository
 import com.wsturgiss.training.model.WeightUnit
 import com.wsturgiss.training.model.distanceUnitFromStorage
+import com.wsturgiss.training.model.toggleTrackedField
 import com.wsturgiss.training.model.trainingRepository
 import com.wsturgiss.training.model.weightUnitFromStorage
 import kotlinx.coroutines.Dispatchers
@@ -138,6 +139,10 @@ data class SettingsUiState(
             draftSecondaryMuscleGroupIds = draftSecondaryMuscleGroupIds - primaryId,
         )
     }
+
+    internal fun toggleExerciseDetailTrackedField(field: TrackedField): SettingsUiState = copy(
+        draftTrackedFields = draftTrackedFields.toggleTrackedField(field),
+    )
 }
 
 private const val CARDIO_MUSCLE_GROUP_NAME = "Cardio"
@@ -480,19 +485,17 @@ class SettingsViewModel(
         val state = _uiState.value
         val exerciseId = state.draftExerciseId ?: return
         val primaryId = state.draftPrimaryMuscleGroupId ?: return
-        val newTrackedFields = state.draftTrackedFields.let { fields ->
-            if (field in fields) fields - field else fields + field
-        }
+        val next = state.toggleExerciseDetailTrackedField(field)
         viewModelScope.launch(Dispatchers.IO) {
             repository.updateExercise(
                 id = exerciseId,
-                name = state.draftExerciseName,
+                name = next.draftExerciseName,
                 primaryMuscleGroupId = primaryId,
-                secondaryMuscleGroupIds = state.draftSecondaryMuscleGroupIds.toList(),
-                trackedFields = newTrackedFields,
+                secondaryMuscleGroupIds = next.draftSecondaryMuscleGroupIds.toList(),
+                trackedFields = next.draftTrackedFields,
             )
         }
-        _uiState.value = state.copy(draftTrackedFields = newTrackedFields)
+        _uiState.value = next
     }
 
     fun removeExerciseFromDetail() {
@@ -1040,7 +1043,9 @@ private fun ExerciseDetailContent(
     val trackedFieldsText = if (state.draftTrackedFields.isEmpty()) {
         "None"
     } else {
-        state.draftTrackedFields.joinToString(", ") { it.displayName }
+        TrackedField.entries
+            .filter { it in state.draftTrackedFields }
+            .joinToString(", ") { it.displayName }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {

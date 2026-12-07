@@ -2,6 +2,7 @@ package com.wsturgiss.training
 
 import com.wsturgiss.training.model.CardioSession
 import com.wsturgiss.training.model.DistanceUnit
+import com.wsturgiss.training.model.TrackedField
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,8 +41,16 @@ class FormattingTest {
             pace = "1:37 / km",
         )
 
-        val kmState = CardioSessionDetailUiState(session = session, distanceUnit = DistanceUnit.KM)
-        val miState = CardioSessionDetailUiState(session = session, distanceUnit = DistanceUnit.MI)
+        val kmState = CardioSessionDetailUiState(
+            session = session,
+            trackedFields = setOf(TrackedField.DISTANCE, TrackedField.PACE),
+            distanceUnit = DistanceUnit.KM,
+        )
+        val miState = CardioSessionDetailUiState(
+            session = session,
+            trackedFields = setOf(TrackedField.DISTANCE, TrackedField.PACE),
+            distanceUnit = DistanceUnit.MI,
+        )
 
         assertEquals("1:37 / km", kmState.displayPace)
         assertEquals("2:36 / mi", miState.displayPace)
@@ -58,7 +67,13 @@ class FormattingTest {
             pace = null,
         )
 
-        assertNull(CardioSessionDetailUiState(session = session, distanceUnit = DistanceUnit.MI).displayPace)
+        assertNull(
+            CardioSessionDetailUiState(
+                session = session,
+                trackedFields = setOf(TrackedField.DISTANCE, TrackedField.PACE),
+                distanceUnit = DistanceUnit.MI,
+            ).displayPace,
+        )
         assertNull(CardioSessionDetailUiState(session = null, distanceUnit = DistanceUnit.KM).displayPace)
     }
 
@@ -73,6 +88,33 @@ class FormattingTest {
             pace = "5:00 / km",
         )
 
-        assertEquals("5:00 / km", CardioSessionDetailUiState(session = session, distanceUnit = DistanceUnit.MI).displayPace)
+        assertEquals(
+            "5:00 / km",
+            CardioSessionDetailUiState(
+                session = session,
+                trackedFields = setOf(TrackedField.DISTANCE, TrackedField.PACE),
+                distanceUnit = DistanceUnit.MI,
+            ).displayPace,
+        )
+    }
+
+    @Test
+    fun `CardioSessionDetailUiState displayPace returns null when pace is not tracked`() {
+        val session = CardioSession(
+            id = "session-4",
+            exerciseId = "running",
+            date = LocalDate.of(2026, 12, 6),
+            durationSeconds = 291,
+            distanceKm = 3.0,
+            pace = "1:37 / km",
+        )
+
+        assertNull(
+            CardioSessionDetailUiState(
+                session = session,
+                trackedFields = setOf(TrackedField.DISTANCE),
+                distanceUnit = DistanceUnit.KM,
+            ).displayPace,
+        )
     }
 }

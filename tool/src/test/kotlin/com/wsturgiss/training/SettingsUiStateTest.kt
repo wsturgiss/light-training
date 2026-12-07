@@ -1,5 +1,8 @@
 package com.wsturgiss.training
 
+import com.wsturgiss.training.model.TrackedField
+import com.wsturgiss.training.model.normalizeTrackedFields
+import com.wsturgiss.training.model.toggleTrackedField
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -84,5 +87,60 @@ class SettingsUiStateTest {
         val result = state.confirmEditExerciseDetailPrimaryGroup()
         assertEquals(SettingsMode.ExerciseDetailEditPrimaryGroup, result.mode)
         assertEquals("Please choose a primary muscle group.", result.errorModal)
+    }
+
+    @Test
+    fun `enabling pace automatically enables distance in canonical order`() {
+        val state = SettingsUiState(
+            mode = SettingsMode.ExerciseDetailEditTrackedFields,
+            draftExerciseId = "rowing",
+            draftExerciseName = "Rowing",
+            draftPrimaryMuscleGroupId = "cardio",
+            draftTrackedFields = emptySet(),
+        )
+
+        val updated = state.toggleExerciseDetailTrackedField(TrackedField.PACE)
+        assertEquals(setOf(TrackedField.DISTANCE, TrackedField.PACE), updated.draftTrackedFields)
+        assertEquals(listOf(TrackedField.DISTANCE, TrackedField.PACE), updated.draftTrackedFields.toList())
+    }
+
+    @Test
+    fun `disabling distance automatically disables pace`() {
+        val state = SettingsUiState(
+            mode = SettingsMode.ExerciseDetailEditTrackedFields,
+            draftExerciseId = "running",
+            draftExerciseName = "Running",
+            draftPrimaryMuscleGroupId = "cardio",
+            draftTrackedFields = setOf(TrackedField.DISTANCE, TrackedField.PACE),
+        )
+
+        val updated = state.toggleExerciseDetailTrackedField(TrackedField.DISTANCE)
+        assertEquals(emptySet(), updated.draftTrackedFields)
+    }
+
+    @Test
+    fun `disabling pace keeps distance enabled`() {
+        val state = SettingsUiState(
+            mode = SettingsMode.ExerciseDetailEditTrackedFields,
+            draftExerciseId = "running",
+            draftExerciseName = "Running",
+            draftPrimaryMuscleGroupId = "cardio",
+            draftTrackedFields = setOf(TrackedField.DISTANCE, TrackedField.PACE),
+        )
+
+        val updated = state.toggleExerciseDetailTrackedField(TrackedField.PACE)
+        assertEquals(setOf(TrackedField.DISTANCE), updated.draftTrackedFields)
+    }
+
+    @Test
+    fun `toggling distance on enables only distance`() {
+        val updated = emptySet<TrackedField>().toggleTrackedField(TrackedField.DISTANCE)
+        assertEquals(setOf(TrackedField.DISTANCE), updated)
+    }
+
+    @Test
+    fun `normalizeTrackedFields repairs stored pace-only set by adding distance`() {
+        val normalized = setOf(TrackedField.PACE).normalizeTrackedFields()
+        assertEquals(listOf(TrackedField.DISTANCE, TrackedField.PACE), normalized.toList())
     }
 }
