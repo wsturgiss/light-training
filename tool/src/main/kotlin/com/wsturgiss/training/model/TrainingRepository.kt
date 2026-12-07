@@ -252,26 +252,17 @@ class TrainingRepository private constructor(
     }
 
     suspend fun completeSession(id: String) {
-        sessionDao.markCompleted(id, now())
+        sessionDao.completeSessionDroppingSuggested(id, now())
         exportWorkout(id)
     }
 
-    /** Copies [sourceId]'s exercises and sets into a new session; every set starts SUGGESTED. */
+    /** Copies [sourceId]'s exercises and logged sets into a new session; every copied set starts SUGGESTED. */
     suspend fun copySession(sourceId: String, date: java.time.LocalDate = java.time.LocalDate.now()): WorkoutSession? {
         val source = getSession(sourceId) ?: return null
-        val copy = source.copy(
+        val copy = source.toTemplateCopy(
             id = UUID.randomUUID().toString(),
-            name = "Workout $date",
             date = date,
-            createdAt = System.currentTimeMillis(),
-            completedAt = null,
-            exercises = source.exercises.map { exercise ->
-                exercise.copy(
-                    sets = exercise.sets.map { set ->
-                        set.copy(status = SetStatus.SUGGESTED)
-                    },
-                )
-            },
+            createdAt = now(),
         )
         insertSession(copy)
         return copy

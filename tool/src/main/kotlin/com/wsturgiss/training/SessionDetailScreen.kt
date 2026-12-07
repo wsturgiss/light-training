@@ -125,8 +125,10 @@ class SessionDetailViewModel(
     }
 
     fun startAddSet(exerciseIndex: Int) {
-        val sets = _uiState.value.session?.exercises?.getOrNull(exerciseIndex)?.sets.orEmpty()
-        val lastSet = sets.lastOrNull { it.status == SetStatus.LOGGED } ?: sets.lastOrNull()
+        val session = _uiState.value.session
+        val sets = session?.exercises?.getOrNull(exerciseIndex)?.sets.orEmpty()
+        val lastSet = sets.lastOrNull { it.status == SetStatus.LOGGED }
+            ?: sets.lastOrNull().takeUnless { session?.isCompleted == true }
         val prefillReps = lastSet?.reps ?: DEFAULT_REPS
         val prefillWeightKg = normalizeWeightKg(lastSet?.weightKg)
         _uiState.update {
@@ -161,13 +163,12 @@ class SessionDetailViewModel(
                         exercise
                     } else {
                         exercise.copy(
-                            sets = exercise.sets.mapIndexed { i, set ->
-                                if (i == editingSetIndex) {
-                                    set.copy(reps = reps, weightKg = normalizedWeightKg)
-                                } else {
-                                    set
-                                }
-                            },
+                            sets = editOrPromoteSet(
+                                sets = exercise.sets,
+                                setIndex = editingSetIndex,
+                                reps = reps,
+                                weightKg = normalizedWeightKg,
+                            ),
                         )
                     }
                 },
@@ -176,7 +177,11 @@ class SessionDetailViewModel(
             val newSet = WeightSet(reps = reps, weightKg = normalizedWeightKg, status = SetStatus.LOGGED)
             session.copy(
                 exercises = session.exercises.mapIndexed { index, exercise ->
-                    if (index == exerciseIndex) exercise.copy(sets = exercise.sets + newSet) else exercise
+                    if (index == exerciseIndex) {
+                        exercise.copy(sets = appendLoggedSet(exercise.sets, newSet))
+                    } else {
+                        exercise
+                    }
                 },
             )
         }
@@ -191,11 +196,7 @@ class SessionDetailViewModel(
                 if (index != exerciseIndex) {
                     exercise
                 } else {
-                    exercise.copy(
-                        sets = exercise.sets.mapIndexed { i, set ->
-                            if (i == setIndex) set.copy(status = SetStatus.LOGGED) else set
-                        },
-                    )
+                    exercise.copy(sets = promoteSuggestedSet(exercise.sets, setIndex))
                 }
             },
         )
@@ -291,6 +292,9 @@ class SessionDetailViewModel(
         }
         withContext(Dispatchers.IO) {
             writeLock.withLock { repository.completeSession(sessionId) }
+        }
+        _uiState.update { state ->
+            state.copy(session = state.session?.withoutSuggestedSets())
         }
         return null
     }
@@ -579,62 +583,61 @@ private fun SessionOverviewContent(
                                 modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
                             )
 
-                            if (exercise.sets.isEmpty()) {
+                            val sections = partitionExerciseSets(
+                                sets = exercise.sets,
+                                isSessionCompleted = session.isCompleted,
+                            )
+
+                            if (sections.logged.isEmpty() && sections.suggested.isEmpty()) {
                                 LightText(
                                     text = "No sets yet",
                                     variant = LightTextVariant.Detail,
                                     lighten = true,
                                 )
                             } else {
-                                val loggedSets = exercise.sets.withIndex()
-                                    .filter { it.value.status == SetStatus.LOGGED }
-                                val suggestedSets = exercise.sets.withIndex()
-                                    .filter { it.value.status == SetStatus.SUGGESTED }
-
-                                if (loggedSets.isNotEmpty()) {
+                                if (sections.logged.isNotEmpty()) {
                                     LightText(
                                         text = "Logged",
                                         variant = LightTextVariant.Fine,
                                         lighten = true,
                                         modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
                                     )
-                                    loggedSets.forEachIndexed { _, (setIndex, set) ->
+                                    sections.logged.forEach { row ->
                                         SetRow(
-                                            label = setRowLabel(setIndex + 1, set, state.weightUnit),
+                                            label = setRowLabel(row.displayNumber, row.set, state.weightUnit),
                                             muted = false,
                                             showConfirm = false,
-                                            onEdit = { onEditSet(exerciseIndex, setIndex) },
+                                            onEdit = { onEditSet(exerciseIndex, row.setIndex) },
                                             onConfirm = {},
-                                            onDelete = { onDeleteSet(exerciseIndex, setIndex) },
+                                            onDelete = { onDeleteSet(exerciseIndex, row.setIndex) },
                                         )
                                     }
                                 }
 
-                                if (suggestedSets.isNotEmpty()) {
+                                if (sections.suggested.isNotEmpty()) {
                                     LightText(
                                         text = "From last time",
                                         variant = LightTextVariant.Fine,
                                         lighten = true,
                                         modifier = Modifier.padding(
-                                            top = if (loggedSets.isNotEmpty()) 10.dp else 4.dp,
+                                            top = if (sections.logged.isNotEmpty()) 10.dp else 4.dp,
                                             bottom = 2.dp,
                                         ),
                                     )
-                                    suggestedSets.forEachIndexed { _, (setIndex, set) ->
+                                    sections.suggested.forEach { row ->
                                         SetRow(
-                                            label = setRowLabel(setIndex + 1, set, state.weightUnit),
+                                            label = setRowLabel(row.displayNumber, row.set, state.weightUnit),
                                             muted = true,
                                             showConfirm = true,
-                                            onEdit = { onEditSet(exerciseIndex, setIndex) },
-                                            onConfirm = { onConfirmSuggestedSet(exerciseIndex, setIndex) },
-                                            onDelete = { onDeleteSet(exerciseIndex, setIndex) },
+                                            onEdit = { onEditSet(exerciseIndex, row.setIndex) },
+                                            onConfirm = { onConfirmSuggestedSet(exerciseIndex, row.setIndex) },
+                                            onDelete = { onDeleteSet(exerciseIndex, row.setIndex) },
                                         )
                                     }
                                 }
                             }
 
-                            val hasSuggestedSets = exercise.sets.any { it.status == SetStatus.SUGGESTED }
-                            val addSetLabel = if (hasSuggestedSets) "Log set" else "Add set"
+                            val addSetLabel = if (sections.suggested.isNotEmpty()) "Log set" else "Add set"
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1008,6 +1011,85 @@ private fun SetRow(
             modifier = Modifier.lightClickable(onClick = onDelete),
         )
     }
+}
+
+internal data class DisplaySetRow(
+    val displayNumber: Int,
+    val setIndex: Int,
+    val set: WeightSet,
+)
+
+internal data class ExerciseSetSections(
+    val logged: List<DisplaySetRow>,
+    val suggested: List<DisplaySetRow>,
+)
+
+internal fun partitionExerciseSets(
+    sets: List<WeightSet>,
+    isSessionCompleted: Boolean,
+): ExerciseSetSections {
+    val logged = sets.withIndex()
+        .filter { it.value.status == SetStatus.LOGGED }
+        .mapIndexed { displayIndex, indexed ->
+            DisplaySetRow(
+                displayNumber = displayIndex + 1,
+                setIndex = indexed.index,
+                set = indexed.value,
+            )
+        }
+    val suggested = if (isSessionCompleted) {
+        emptyList()
+    } else {
+        sets.withIndex()
+            .filter { it.value.status == SetStatus.SUGGESTED }
+            .mapIndexed { displayIndex, indexed ->
+                DisplaySetRow(
+                    displayNumber = displayIndex + 1,
+                    setIndex = indexed.index,
+                    set = indexed.value,
+                )
+            }
+    }
+    return ExerciseSetSections(logged = logged, suggested = suggested)
+}
+
+/**
+ * Appends [newSet] (always [SetStatus.LOGGED]) right after any existing [SetStatus.LOGGED] sets,
+ * keeping logged sets ordered chronologically ahead of remaining suggestions.
+ */
+internal fun appendLoggedSet(sets: List<WeightSet>, newSet: WeightSet): List<WeightSet> {
+    val logged = sets.filter { it.status == SetStatus.LOGGED }
+    val suggested = sets.filter { it.status == SetStatus.SUGGESTED }
+    return logged + newSet.copy(status = SetStatus.LOGGED) + suggested
+}
+
+/**
+ * Updates the set at [setIndex]. Editing an already-[SetStatus.LOGGED] set keeps its position;
+ * editing a [SetStatus.SUGGESTED] set promotes it to [SetStatus.LOGGED] at the end of the logged sets.
+ */
+internal fun editOrPromoteSet(
+    sets: List<WeightSet>,
+    setIndex: Int,
+    reps: Int,
+    weightKg: Double?,
+): List<WeightSet> {
+    val target = sets.getOrNull(setIndex) ?: return sets
+    val updated = target.copy(reps = reps, weightKg = weightKg, status = SetStatus.LOGGED)
+    if (target.status == SetStatus.LOGGED) {
+        return sets.mapIndexed { i, set -> if (i == setIndex) updated else set }
+    }
+    val remaining = sets.filterIndexed { i, _ -> i != setIndex }
+    return appendLoggedSet(remaining, updated)
+}
+
+/**
+ * Confirms the [SetStatus.SUGGESTED] set at [setIndex], moving it to the end of the [SetStatus.LOGGED] sets.
+ */
+internal fun promoteSuggestedSet(sets: List<WeightSet>, setIndex: Int): List<WeightSet> {
+    val target = sets.getOrNull(setIndex) ?: return sets
+    if (target.status == SetStatus.LOGGED) return sets
+    val remaining = sets.filterIndexed { i, _ -> i != setIndex }
+    return appendLoggedSet(remaining, target.copy(status = SetStatus.LOGGED))
 }
 
 internal fun setRowLabel(number: Int, set: WeightSet, unit: WeightUnit): String {
