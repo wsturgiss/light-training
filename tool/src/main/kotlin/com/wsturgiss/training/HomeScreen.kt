@@ -176,7 +176,12 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeSc
                                                 )
                                             }
                                             WorkoutStyleChoice.CARDIO -> {
-                                                navigateTo(screenFactory = { CardioWorkoutScreen(it) })
+                                                navigateTo(
+                                                    screenFactory = { CardioWorkoutScreen(it) },
+                                                    resultCallback = { exercise ->
+                                                        navigateTo(screenFactory = { CardioLogScreen(it, exercise) })
+                                                    },
+                                                )
                                             }
                                             WorkoutStyleChoice.INTERVAL -> {
                                                 navigateTo(screenFactory = { IntervalWorkoutScreen(it) })

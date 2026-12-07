@@ -12,7 +12,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -26,7 +25,6 @@ import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.rememberKeyboardOptions
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
-import com.thelightphone.sdk.ui.LightFullscreenModal
 import com.thelightphone.sdk.ui.LightIcon
 import com.thelightphone.sdk.ui.LightIcons
 import com.thelightphone.sdk.ui.LightScrollView
@@ -57,6 +55,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed class SettingsMode {
     data object Menu : SettingsMode()
@@ -207,39 +206,17 @@ class SettingsViewModel(
         }
     }
 
-    fun goToMuscleGroups() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.MuscleGroupList)
-    }
-
-    fun goToExercises() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.ExerciseList)
-    }
-
-    fun goToIntervalSchemes() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.IntervalSchemeList)
-    }
-
-    fun backToMenu() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.Menu)
-    }
-
     fun startAddMuscleGroup() {
         _uiState.value = _uiState.value.copy(
-            mode = SettingsMode.MuscleGroupName,
             draftMuscleGroupId = null,
             draftMuscleGroupName = "",
         )
     }
 
-    fun cancelMuscleGroupName() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.MuscleGroupList)
-    }
-
-    fun submitMuscleGroupName(rawName: CharSequence) {
+    fun submitMuscleGroupName(rawName: CharSequence): String? {
         val name = rawName.toString().trim()
         if (name.isEmpty()) {
-            _uiState.value = _uiState.value.copy(errorModal = "Please enter a muscle group name.")
-            return
+            return "Please enter a muscle group name."
         }
         val draftId = _uiState.value.draftMuscleGroupId
         viewModelScope.launch(Dispatchers.IO) {
@@ -249,25 +226,21 @@ class SettingsViewModel(
                 repository.renameMuscleGroup(draftId, name)
             }
         }
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.MuscleGroupList)
+        return null
     }
 
     fun startEditMuscleGroup(group: MuscleGroup) {
         _uiState.value = _uiState.value.copy(
-            mode = SettingsMode.MuscleGroupName,
             draftMuscleGroupId = group.id,
             draftMuscleGroupName = group.name,
         )
     }
 
-    fun removeMuscleGroup(group: MuscleGroup) {
+    fun removeMuscleGroup(group: MuscleGroup): String? {
         val id = group.id
         val usedAsPrimary = _uiState.value.exercises.any { it.primaryMuscleGroupId == id }
         if (usedAsPrimary) {
-            _uiState.value = _uiState.value.copy(
-                errorModal = "This muscle group is used as the primary group for an exercise. Update that exercise first.",
-            )
-            return
+            return "This muscle group is used as the primary group for an exercise. Update that exercise first."
         }
         viewModelScope.launch(Dispatchers.IO) {
             repository.removeMuscleGroup(id)
@@ -283,11 +256,11 @@ class SettingsViewModel(
                 }
             }
         }
+        return null
     }
 
     fun startAddExercise() {
         _uiState.value = _uiState.value.copy(
-            mode = SettingsMode.ExerciseName,
             draftExerciseId = null,
             draftExerciseName = "",
             draftPrimaryMuscleGroupId = null,
@@ -299,7 +272,6 @@ class SettingsViewModel(
 
     fun startEditExercise(exercise: Exercise) {
         _uiState.value = _uiState.value.copy(
-            mode = SettingsMode.ExerciseDetail,
             draftExerciseId = exercise.id,
             draftExerciseName = exercise.name,
             draftPrimaryMuscleGroupId = exercise.primaryMuscleGroupId,
@@ -310,30 +282,16 @@ class SettingsViewModel(
     }
 
     fun backFromExerciseDetail() {
-        _uiState.value = _uiState.value.copy(
-            mode = SettingsMode.ExerciseList,
-            pendingPrimaryMuscleGroupId = null,
-        )
+        _uiState.value = _uiState.value.copy(pendingPrimaryMuscleGroupId = null)
     }
 
-    fun cancelExerciseName() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.ExerciseList)
-    }
-
-    fun submitExerciseName(rawName: CharSequence) {
+    fun submitExerciseName(rawName: CharSequence): String? {
         val name = rawName.toString().trim()
         if (name.isEmpty()) {
-            _uiState.value = _uiState.value.copy(errorModal = "Please enter an exercise name.")
-            return
+            return "Please enter an exercise name."
         }
-        _uiState.value = _uiState.value.copy(
-            draftExerciseName = name,
-            mode = SettingsMode.ExercisePrimaryGroup,
-        )
-    }
-
-    fun cancelPrimaryGroup() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.ExerciseName)
+        _uiState.value = _uiState.value.copy(draftExerciseName = name)
+        return null
     }
 
     fun selectPrimaryMuscleGroup(id: String) {
@@ -343,17 +301,8 @@ class SettingsViewModel(
         )
     }
 
-    fun confirmPrimaryGroup() {
-        if (_uiState.value.draftPrimaryMuscleGroupId == null) {
-            _uiState.value = _uiState.value.copy(errorModal = "Please choose a primary muscle group.")
-            return
-        }
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.ExerciseSecondaryGroups)
-    }
-
-    fun cancelSecondaryGroups() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.ExercisePrimaryGroup)
-    }
+    fun validatePrimaryGroup(): String? =
+        if (_uiState.value.draftPrimaryMuscleGroupId == null) "Please choose a primary muscle group." else null
 
     fun toggleSecondaryMuscleGroup(id: String) {
         if (id == _uiState.value.draftPrimaryMuscleGroupId) return
@@ -364,13 +313,10 @@ class SettingsViewModel(
         )
     }
 
-    fun finishExercise() {
+    fun finishExercise(): String? {
         val state = _uiState.value
         val primaryId = state.draftPrimaryMuscleGroupId
-        if (primaryId == null) {
-            _uiState.value = state.copy(errorModal = "Please choose a primary muscle group.")
-            return
-        }
+            ?: return "Please choose a primary muscle group."
         viewModelScope.launch(Dispatchers.IO) {
             repository.addExercise(
                 name = state.draftExerciseName,
@@ -378,27 +324,18 @@ class SettingsViewModel(
                 secondaryMuscleGroupIds = state.draftSecondaryMuscleGroupIds.toList(),
             )
         }
-        _uiState.value = state.copy(mode = SettingsMode.ExerciseList)
+        return null
     }
 
-    fun startEditExerciseDetailName() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.ExerciseDetailEditName)
-    }
-
-    fun cancelExerciseDetailEditName() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.ExerciseDetail)
-    }
-
-    fun submitExerciseDetailName(rawName: CharSequence) {
+    fun submitExerciseDetailName(rawName: CharSequence): String? {
         val name = rawName.toString().trim()
         if (name.isEmpty()) {
-            _uiState.value = _uiState.value.copy(errorModal = "Please enter an exercise name.")
-            return
+            return "Please enter an exercise name."
         }
         val state = _uiState.value
         val id = state.draftExerciseId
         if (id != null) {
-            val primaryId = state.draftPrimaryMuscleGroupId ?: return
+            val primaryId = state.draftPrimaryMuscleGroupId ?: return null
             viewModelScope.launch(Dispatchers.IO) {
                 repository.updateExercise(
                     id = id,
@@ -409,10 +346,8 @@ class SettingsViewModel(
                 )
             }
         }
-        _uiState.value = _uiState.value.copy(
-            draftExerciseName = name,
-            mode = SettingsMode.ExerciseDetail,
-        )
+        _uiState.value = _uiState.value.copy(draftExerciseName = name)
+        return null
     }
 
     fun startEditExerciseDetailPrimaryGroup() {
@@ -427,13 +362,14 @@ class SettingsViewModel(
         _uiState.value = _uiState.value.selectPendingExerciseDetailPrimaryGroup(id)
     }
 
-    fun confirmExerciseDetailPrimaryGroup() {
+    fun confirmExerciseDetailPrimaryGroup(): String? {
         val state = _uiState.value
-        val exerciseId = state.draftExerciseId ?: return
+        val exerciseId = state.draftExerciseId ?: return null
         val next = state.confirmEditExerciseDetailPrimaryGroup()
+        val error = next.errorModal
+        if (error != null) return error
         _uiState.value = next
-        if (next.mode != SettingsMode.ExerciseDetail) return
-        val primaryId = next.draftPrimaryMuscleGroupId ?: return
+        val primaryId = next.draftPrimaryMuscleGroupId ?: return null
         viewModelScope.launch(Dispatchers.IO) {
             repository.updateExercise(
                 id = exerciseId,
@@ -443,14 +379,7 @@ class SettingsViewModel(
                 trackedFields = next.draftTrackedFields,
             )
         }
-    }
-
-    fun startEditExerciseDetailSecondaryGroups() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.ExerciseDetailEditSecondaryGroups)
-    }
-
-    fun doneEditExerciseDetailSecondaryGroups() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.ExerciseDetail)
+        return null
     }
 
     fun toggleExerciseDetailSecondaryMuscleGroup(id: String) {
@@ -473,14 +402,6 @@ class SettingsViewModel(
         _uiState.value = state.copy(draftSecondaryMuscleGroupIds = newSecondary)
     }
 
-    fun startEditExerciseDetailTrackedFields() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.ExerciseDetailEditTrackedFields)
-    }
-
-    fun doneEditExerciseDetailTrackedFields() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.ExerciseDetail)
-    }
-
     fun toggleExerciseDetailTrackedField(field: TrackedField) {
         val state = _uiState.value
         val exerciseId = state.draftExerciseId ?: return
@@ -498,27 +419,19 @@ class SettingsViewModel(
         _uiState.value = next
     }
 
-    fun removeExerciseFromDetail() {
-        val id = _uiState.value.draftExerciseId ?: return
-        viewModelScope.launch(Dispatchers.IO) {
+    suspend fun removeExerciseFromDetail(): String? {
+        val id = _uiState.value.draftExerciseId ?: return null
+        return withContext(Dispatchers.IO) {
             if (repository.isExerciseInUse(id)) {
-                _uiState.value = _uiState.value.copy(
-                    errorModal = "This exercise is used in one or more logged sessions. Remove those sets first.",
-                )
-                return@launch
+                return@withContext "This exercise is used in one or more logged sessions. Remove those sets first."
             }
             repository.removeExercise(id)
-            _uiState.value = _uiState.value.copy(mode = SettingsMode.ExerciseList)
+            null
         }
-    }
-
-    fun dismissError() {
-        _uiState.value = _uiState.value.copy(errorModal = null)
     }
 
     fun startAddIntervalScheme() {
         _uiState.value = _uiState.value.copy(
-            mode = SettingsMode.IntervalSchemeName,
             draftSchemeId = null,
             draftSchemeName = "",
             draftSchemeWorkSeconds = DEFAULT_SCHEME_WORK_SEC,
@@ -527,21 +440,16 @@ class SettingsViewModel(
         )
     }
 
-    fun cancelIntervalSchemeName() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.IntervalSchemeList)
-    }
-
     /** New schemes go on to configure; a rename saves straight away. */
-    fun submitIntervalSchemeName(rawName: CharSequence) {
+    fun submitIntervalSchemeName(rawName: CharSequence): String? {
         val name = rawName.toString().trim()
         if (name.isEmpty()) {
-            _uiState.value = _uiState.value.copy(errorModal = "Please enter a scheme name.")
-            return
+            return "Please enter a scheme name."
         }
         val state = _uiState.value
         val draftId = state.draftSchemeId
         if (draftId == null) {
-            _uiState.value = state.copy(draftSchemeName = name, mode = SettingsMode.IntervalSchemeConfigure)
+            _uiState.value = state.copy(draftSchemeName = name)
         } else {
             viewModelScope.launch(Dispatchers.IO) {
                 repository.updateIntervalScheme(
@@ -552,13 +460,13 @@ class SettingsViewModel(
                     rounds = state.draftSchemeRounds,
                 )
             }
-            _uiState.value = state.copy(draftSchemeName = name, mode = SettingsMode.IntervalSchemeList)
+            _uiState.value = state.copy(draftSchemeName = name)
         }
+        return null
     }
 
     fun startEditIntervalSchemeName(scheme: IntervalScheme) {
         _uiState.value = _uiState.value.copy(
-            mode = SettingsMode.IntervalSchemeName,
             draftSchemeId = scheme.id,
             draftSchemeName = scheme.name,
             draftSchemeWorkSeconds = scheme.workSeconds,
@@ -569,7 +477,6 @@ class SettingsViewModel(
 
     fun startConfigureIntervalScheme(scheme: IntervalScheme) {
         _uiState.value = _uiState.value.copy(
-            mode = SettingsMode.IntervalSchemeConfigure,
             draftSchemeId = scheme.id,
             draftSchemeName = scheme.name,
             draftSchemeWorkSeconds = scheme.workSeconds,
@@ -596,10 +503,6 @@ class SettingsViewModel(
         }
     }
 
-    fun cancelIntervalSchemeConfigure() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.IntervalSchemeList)
-    }
-
     fun saveIntervalScheme() {
         val state = _uiState.value
         val draftId = state.draftSchemeId
@@ -621,7 +524,6 @@ class SettingsViewModel(
                 )
             }
         }
-        _uiState.value = state.copy(mode = SettingsMode.IntervalSchemeList)
     }
 
     fun removeIntervalScheme(scheme: IntervalScheme) {
@@ -642,24 +544,379 @@ class SettingsScreen(
 
     override fun createViewModel(): SettingsViewModel = SettingsViewModel(lightContext.dataStore, repository)
 
+    private fun openMuscleGroups() {
+        navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { listScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    MuscleGroupListContent(
+                        state = state,
+                        onBack = { listScreen.goBack(null) },
+                        onAdd = {
+                            viewModel.startAddMuscleGroup()
+                            openMuscleGroupName(listScreen)
+                        },
+                        onEdit = { group ->
+                            viewModel.startEditMuscleGroup(group)
+                            openMuscleGroupName(listScreen)
+                        },
+                        onDelete = { group ->
+                            viewModel.removeMuscleGroup(group)?.let { listScreen.showErrorModal(it) }
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openMuscleGroupName(listScreen: SubScreen<Unit>) {
+        val fieldState = TextFieldState(viewModel.uiState.value.draftMuscleGroupName)
+        listScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { nameScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    val keyboardOptionsFlow = rememberKeyboardOptions()
+                    LightTextInputEditor(
+                        title = if (state.isEditingMuscleGroup) "Rename muscle group" else "New muscle group",
+                        state = fieldState,
+                        keyboardOptionsFlow = keyboardOptionsFlow,
+                        onSubmit = { raw ->
+                            val error = viewModel.submitMuscleGroupName(raw)
+                            if (error != null) nameScreen.showErrorModal(error) else nameScreen.goBack(Unit)
+                        },
+                        onBack = { nameScreen.goBack(null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openExercises() {
+        navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { listScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    ExerciseListContent(
+                        state = state,
+                        onBack = { listScreen.goBack(null) },
+                        onAdd = {
+                            viewModel.startAddExercise()
+                            openAddExerciseName(listScreen)
+                        },
+                        onEdit = { exercise ->
+                            viewModel.startEditExercise(exercise)
+                            openExerciseDetail(listScreen)
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openAddExerciseName(listScreen: SubScreen<Unit>) {
+        val fieldState = TextFieldState(viewModel.uiState.value.draftExerciseName)
+        listScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Boolean>(activity) { nameScreen ->
+                    val keyboardOptionsFlow = rememberKeyboardOptions()
+                    LightTextInputEditor(
+                        title = "Exercise name",
+                        state = fieldState,
+                        keyboardOptionsFlow = keyboardOptionsFlow,
+                        onSubmit = { raw ->
+                            val error = viewModel.submitExerciseName(raw)
+                            if (error != null) {
+                                nameScreen.showErrorModal(error)
+                            } else {
+                                openAddExercisePrimaryGroup(nameScreen)
+                            }
+                        },
+                        onBack = { nameScreen.goBack(null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openAddExercisePrimaryGroup(nameScreen: SubScreen<Boolean>) {
+        nameScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Boolean>(activity) { primaryScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    MuscleGroupSingleSelectContent(
+                        muscleGroups = state.muscleGroups,
+                        selectedId = state.draftPrimaryMuscleGroupId,
+                        onBack = { primaryScreen.goBack(null) },
+                        onSelect = viewModel::selectPrimaryMuscleGroup,
+                        onDone = {
+                            val error = viewModel.validatePrimaryGroup()
+                            if (error != null) {
+                                primaryScreen.showErrorModal(error)
+                            } else {
+                                openAddExerciseSecondaryGroups(primaryScreen)
+                            }
+                        },
+                    )
+                }
+            },
+            resultCallback = { finished ->
+                if (finished) nameScreen.goBack(true)
+            },
+        )
+    }
+
+    private fun openAddExerciseSecondaryGroups(primaryScreen: SubScreen<Boolean>) {
+        primaryScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Boolean>(activity) { secondaryScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    MuscleGroupMultiSelectContent(
+                        muscleGroups = state.muscleGroups,
+                        primaryMuscleGroupId = state.draftPrimaryMuscleGroupId,
+                        selectedIds = state.draftSecondaryMuscleGroupIds,
+                        onBack = { secondaryScreen.goBack(null) },
+                        onToggle = viewModel::toggleSecondaryMuscleGroup,
+                        onDone = {
+                            val error = viewModel.finishExercise()
+                            if (error != null) {
+                                secondaryScreen.showErrorModal(error)
+                            } else {
+                                secondaryScreen.goBack(true)
+                            }
+                        },
+                    )
+                }
+            },
+            resultCallback = { finished ->
+                if (finished) primaryScreen.goBack(true)
+            },
+        )
+    }
+
+    private fun openExerciseDetail(listScreen: SubScreen<Unit>) {
+        listScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(
+                    sealedActivity = activity,
+                    onDismissWithoutResult = viewModel::backFromExerciseDetail,
+                ) { detailScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    ExerciseDetailContent(
+                        state = state,
+                        onBack = { detailScreen.goBack(null) },
+                        onEditName = { openExerciseDetailEditName(detailScreen) },
+                        onEditPrimaryGroup = {
+                            viewModel.startEditExerciseDetailPrimaryGroup()
+                            openExerciseDetailEditPrimaryGroup(detailScreen)
+                        },
+                        onEditSecondaryGroups = { openExerciseDetailEditSecondaryGroups(detailScreen) },
+                        onEditTrackedFields = { openExerciseDetailEditTrackedFields(detailScreen) },
+                        onDelete = {
+                            viewModel.viewModelScope.launch {
+                                val error = viewModel.removeExerciseFromDetail()
+                                if (error != null) {
+                                    detailScreen.showErrorModal(error)
+                                } else {
+                                    detailScreen.goBack(Unit)
+                                }
+                            }
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openExerciseDetailEditName(detailScreen: SubScreen<Unit>) {
+        val fieldState = TextFieldState(viewModel.uiState.value.draftExerciseName)
+        detailScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { editNameScreen ->
+                    val keyboardOptionsFlow = rememberKeyboardOptions()
+                    LightTextInputEditor(
+                        title = "Exercise name",
+                        state = fieldState,
+                        keyboardOptionsFlow = keyboardOptionsFlow,
+                        onSubmit = { raw ->
+                            val error = viewModel.submitExerciseDetailName(raw)
+                            if (error != null) editNameScreen.showErrorModal(error) else editNameScreen.goBack(Unit)
+                        },
+                        onBack = { editNameScreen.goBack(null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openExerciseDetailEditPrimaryGroup(detailScreen: SubScreen<Unit>) {
+        detailScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(
+                    sealedActivity = activity,
+                    onDismissWithoutResult = viewModel::cancelExerciseDetailEditPrimaryGroup,
+                ) { primaryScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    MuscleGroupSingleSelectContent(
+                        muscleGroups = state.muscleGroups,
+                        selectedId = state.pendingPrimaryMuscleGroupId,
+                        onBack = { primaryScreen.goBack(null) },
+                        onSelect = viewModel::selectExerciseDetailPrimaryMuscleGroup,
+                        onDone = {
+                            val error = viewModel.confirmExerciseDetailPrimaryGroup()
+                            if (error != null) primaryScreen.showErrorModal(error) else primaryScreen.goBack(Unit)
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openExerciseDetailEditSecondaryGroups(detailScreen: SubScreen<Unit>) {
+        detailScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { secondaryScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    MuscleGroupMultiSelectContent(
+                        muscleGroups = state.muscleGroups,
+                        primaryMuscleGroupId = state.draftPrimaryMuscleGroupId,
+                        selectedIds = state.draftSecondaryMuscleGroupIds,
+                        onBack = { secondaryScreen.goBack(null) },
+                        onToggle = viewModel::toggleExerciseDetailSecondaryMuscleGroup,
+                        onDone = { secondaryScreen.goBack(Unit) },
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openExerciseDetailEditTrackedFields(detailScreen: SubScreen<Unit>) {
+        detailScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { trackScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    TrackedFieldMultiSelectContent(
+                        selectedFields = state.draftTrackedFields,
+                        onBack = { trackScreen.goBack(null) },
+                        onToggle = viewModel::toggleExerciseDetailTrackedField,
+                        onDone = { trackScreen.goBack(Unit) },
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openIntervalSchemes() {
+        navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { listScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    IntervalSchemeListContent(
+                        state = state,
+                        onBack = { listScreen.goBack(null) },
+                        onAdd = {
+                            viewModel.startAddIntervalScheme()
+                            openIntervalSchemeName(listScreen)
+                        },
+                        onConfigure = { scheme ->
+                            viewModel.startConfigureIntervalScheme(scheme)
+                            openIntervalSchemeConfigure(listScreen)
+                        },
+                        onRename = { scheme ->
+                            viewModel.startEditIntervalSchemeName(scheme)
+                            openIntervalSchemeName(listScreen)
+                        },
+                        onDelete = viewModel::removeIntervalScheme,
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openIntervalSchemeName(listScreen: SubScreen<Unit>) {
+        val fieldState = TextFieldState(viewModel.uiState.value.draftSchemeName)
+        listScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Boolean>(activity) { nameScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    val keyboardOptionsFlow = rememberKeyboardOptions()
+                    LightTextInputEditor(
+                        title = if (state.isEditingScheme) "Rename scheme" else "New scheme",
+                        state = fieldState,
+                        keyboardOptionsFlow = keyboardOptionsFlow,
+                        onSubmit = { raw ->
+                            val error = viewModel.submitIntervalSchemeName(raw)
+                            if (error != null) {
+                                nameScreen.showErrorModal(error)
+                            } else if (state.isEditingScheme) {
+                                nameScreen.goBack(true)
+                            } else {
+                                openIntervalSchemeConfigureFromName(nameScreen)
+                            }
+                        },
+                        onBack = { nameScreen.goBack(null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openIntervalSchemeConfigure(listScreen: SubScreen<Unit>) {
+        listScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { configScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    IntervalSchemeConfigureContent(
+                        state = state,
+                        onAdjustWork = viewModel::adjustDraftSchemeWork,
+                        onAdjustRest = viewModel::adjustDraftSchemeRest,
+                        onAdjustRounds = viewModel::adjustDraftSchemeRounds,
+                        onBack = { configScreen.goBack(null) },
+                        onSave = {
+                            viewModel.saveIntervalScheme()
+                            configScreen.goBack(Unit)
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    private fun openIntervalSchemeConfigureFromName(nameScreen: SubScreen<Boolean>) {
+        nameScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Boolean>(activity) { configScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    IntervalSchemeConfigureContent(
+                        state = state,
+                        onAdjustWork = viewModel::adjustDraftSchemeWork,
+                        onAdjustRest = viewModel::adjustDraftSchemeRest,
+                        onAdjustRounds = viewModel::adjustDraftSchemeRounds,
+                        onBack = { configScreen.goBack(null) },
+                        onSave = {
+                            viewModel.saveIntervalScheme()
+                            configScreen.goBack(true)
+                        },
+                    )
+                }
+            },
+            resultCallback = { saved ->
+                if (saved) nameScreen.goBack(true)
+            },
+        )
+    }
+
     @Composable
     override fun Content() {
         val state by viewModel.uiState.collectAsState()
         val themeColors by LightThemeController.colors.collectAsState()
-        val keyboardOptionsFlow = rememberKeyboardOptions()
-
-        val muscleGroupNameFieldState = remember(state.mode, state.draftMuscleGroupId) {
-            TextFieldState(state.draftMuscleGroupName)
-        }
-        val exerciseNameFieldState = remember(state.mode, state.draftExerciseId) {
-            TextFieldState(state.draftExerciseName)
-        }
-        val exerciseDetailNameFieldState = remember(state.mode, state.draftExerciseId) {
-            TextFieldState(state.draftExerciseName)
-        }
-        val schemeNameFieldState = remember(state.mode, state.draftSchemeId) {
-            TextFieldState(state.draftSchemeName)
-        }
 
         LightTheme(colors = themeColors) {
             Box(
@@ -667,145 +924,15 @@ class SettingsScreen(
                     .fillMaxSize()
                     .background(LightThemeTokens.colors.background),
             ) {
-                when (state.mode) {
-                    SettingsMode.Menu -> MenuContent(
-                        state = state,
-                        onBack = { goBack(Unit) },
-                        onMuscleGroups = viewModel::goToMuscleGroups,
-                        onExercises = viewModel::goToExercises,
-                        onIntervalSchemes = viewModel::goToIntervalSchemes,
-                        onToggleWeightUnit = viewModel::toggleWeightUnit,
-                        onToggleDistanceUnit = viewModel::toggleDistanceUnit,
-                    )
-
-                    SettingsMode.MuscleGroupList -> MuscleGroupListContent(
-                        state = state,
-                        onBack = viewModel::backToMenu,
-                        onAdd = viewModel::startAddMuscleGroup,
-                        onEdit = viewModel::startEditMuscleGroup,
-                        onDelete = viewModel::removeMuscleGroup,
-                    )
-
-                    SettingsMode.MuscleGroupName -> LightTextInputEditor(
-                        title = if (state.isEditingMuscleGroup) "Rename muscle group" else "New muscle group",
-                        state = muscleGroupNameFieldState,
-                        keyboardOptionsFlow = keyboardOptionsFlow,
-                        onSubmit = viewModel::submitMuscleGroupName,
-                        onBack = viewModel::cancelMuscleGroupName,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    SettingsMode.ExerciseList -> ExerciseListContent(
-                        state = state,
-                        onBack = viewModel::backToMenu,
-                        onAdd = viewModel::startAddExercise,
-                        onEdit = viewModel::startEditExercise,
-                    )
-
-                    SettingsMode.ExerciseName -> LightTextInputEditor(
-                        title = "Exercise name",
-                        state = exerciseNameFieldState,
-                        keyboardOptionsFlow = keyboardOptionsFlow,
-                        onSubmit = viewModel::submitExerciseName,
-                        onBack = viewModel::cancelExerciseName,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    SettingsMode.ExercisePrimaryGroup -> MuscleGroupSingleSelectContent(
-                        muscleGroups = state.muscleGroups,
-                        selectedId = state.draftPrimaryMuscleGroupId,
-                        onBack = viewModel::cancelPrimaryGroup,
-                        onSelect = viewModel::selectPrimaryMuscleGroup,
-                        onDone = viewModel::confirmPrimaryGroup,
-                    )
-
-                    SettingsMode.ExerciseSecondaryGroups -> MuscleGroupMultiSelectContent(
-                        muscleGroups = state.muscleGroups,
-                        primaryMuscleGroupId = state.draftPrimaryMuscleGroupId,
-                        selectedIds = state.draftSecondaryMuscleGroupIds,
-                        onBack = viewModel::cancelSecondaryGroups,
-                        onToggle = viewModel::toggleSecondaryMuscleGroup,
-                        onDone = viewModel::finishExercise,
-                    )
-
-                    SettingsMode.ExerciseDetail -> ExerciseDetailContent(
-                        state = state,
-                        onBack = viewModel::backFromExerciseDetail,
-                        onEditName = viewModel::startEditExerciseDetailName,
-                        onEditPrimaryGroup = viewModel::startEditExerciseDetailPrimaryGroup,
-                        onEditSecondaryGroups = viewModel::startEditExerciseDetailSecondaryGroups,
-                        onEditTrackedFields = viewModel::startEditExerciseDetailTrackedFields,
-                        onDelete = viewModel::removeExerciseFromDetail,
-                    )
-
-                    SettingsMode.ExerciseDetailEditName -> LightTextInputEditor(
-                        title = "Exercise name",
-                        state = exerciseDetailNameFieldState,
-                        keyboardOptionsFlow = keyboardOptionsFlow,
-                        onSubmit = viewModel::submitExerciseDetailName,
-                        onBack = viewModel::cancelExerciseDetailEditName,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    SettingsMode.ExerciseDetailEditPrimaryGroup -> MuscleGroupSingleSelectContent(
-                        muscleGroups = state.muscleGroups,
-                        selectedId = state.pendingPrimaryMuscleGroupId,
-                        onBack = viewModel::cancelExerciseDetailEditPrimaryGroup,
-                        onSelect = viewModel::selectExerciseDetailPrimaryMuscleGroup,
-                        onDone = viewModel::confirmExerciseDetailPrimaryGroup,
-                    )
-
-                    SettingsMode.ExerciseDetailEditSecondaryGroups -> MuscleGroupMultiSelectContent(
-                        muscleGroups = state.muscleGroups,
-                        primaryMuscleGroupId = state.draftPrimaryMuscleGroupId,
-                        selectedIds = state.draftSecondaryMuscleGroupIds,
-                        onBack = viewModel::doneEditExerciseDetailSecondaryGroups,
-                        onToggle = viewModel::toggleExerciseDetailSecondaryMuscleGroup,
-                        onDone = viewModel::doneEditExerciseDetailSecondaryGroups,
-                    )
-
-                    SettingsMode.ExerciseDetailEditTrackedFields -> TrackedFieldMultiSelectContent(
-                        selectedFields = state.draftTrackedFields,
-                        onBack = viewModel::doneEditExerciseDetailTrackedFields,
-                        onToggle = viewModel::toggleExerciseDetailTrackedField,
-                        onDone = viewModel::doneEditExerciseDetailTrackedFields,
-                    )
-
-                    SettingsMode.IntervalSchemeList -> IntervalSchemeListContent(
-                        state = state,
-                        onBack = viewModel::backToMenu,
-                        onAdd = viewModel::startAddIntervalScheme,
-                        onConfigure = viewModel::startConfigureIntervalScheme,
-                        onRename = viewModel::startEditIntervalSchemeName,
-                        onDelete = viewModel::removeIntervalScheme,
-                    )
-
-                    SettingsMode.IntervalSchemeName -> LightTextInputEditor(
-                        title = if (state.isEditingScheme) "Rename scheme" else "New scheme",
-                        state = schemeNameFieldState,
-                        keyboardOptionsFlow = keyboardOptionsFlow,
-                        onSubmit = viewModel::submitIntervalSchemeName,
-                        onBack = viewModel::cancelIntervalSchemeName,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    SettingsMode.IntervalSchemeConfigure -> IntervalSchemeConfigureContent(
-                        state = state,
-                        onAdjustWork = viewModel::adjustDraftSchemeWork,
-                        onAdjustRest = viewModel::adjustDraftSchemeRest,
-                        onAdjustRounds = viewModel::adjustDraftSchemeRounds,
-                        onBack = viewModel::cancelIntervalSchemeConfigure,
-                        onSave = viewModel::saveIntervalScheme,
-                    )
-                }
-
-                state.errorModal?.let { message ->
-                    LightFullscreenModal(message = message, onClose = viewModel::dismissError)
-                }
+                MenuContent(
+                    state = state,
+                    onBack = { goBack(Unit) },
+                    onMuscleGroups = ::openMuscleGroups,
+                    onExercises = ::openExercises,
+                    onIntervalSchemes = ::openIntervalSchemes,
+                    onToggleWeightUnit = viewModel::toggleWeightUnit,
+                    onToggleDistanceUnit = viewModel::toggleDistanceUnit,
+                )
             }
         }
     }
