@@ -1417,7 +1417,8 @@ private fun TrackedFieldMultiSelectContent(
 
         LightScrollView(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxWidth()
                 .padding(UiConstants.SpacedScrollPadding),
         ) {
             TrackedField.entries.forEach { field ->
