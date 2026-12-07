@@ -98,6 +98,7 @@ data class SettingsUiState(
     val draftExerciseId: String? = null,
     val draftExerciseName: String = "",
     val draftPrimaryMuscleGroupId: String? = null,
+    val pendingPrimaryMuscleGroupId: String? = null,
     val draftSecondaryMuscleGroupIds: Set<String> = emptySet(),
     val draftTrackedFields: Set<TrackedField> = emptySet(),
     val weightUnit: WeightUnit = WeightUnit.KG,
@@ -112,6 +113,31 @@ data class SettingsUiState(
 ) {
     val isEditingMuscleGroup: Boolean get() = draftMuscleGroupId != null
     val isEditingScheme: Boolean get() = draftSchemeId != null
+
+    internal fun beginEditExerciseDetailPrimaryGroup(): SettingsUiState = copy(
+        mode = SettingsMode.ExerciseDetailEditPrimaryGroup,
+        pendingPrimaryMuscleGroupId = draftPrimaryMuscleGroupId,
+    )
+
+    internal fun selectPendingExerciseDetailPrimaryGroup(id: String): SettingsUiState = copy(
+        pendingPrimaryMuscleGroupId = id,
+    )
+
+    internal fun cancelEditExerciseDetailPrimaryGroup(): SettingsUiState = copy(
+        mode = SettingsMode.ExerciseDetail,
+        pendingPrimaryMuscleGroupId = null,
+    )
+
+    internal fun confirmEditExerciseDetailPrimaryGroup(): SettingsUiState {
+        val primaryId = pendingPrimaryMuscleGroupId
+            ?: return copy(errorModal = "Please choose a primary muscle group.")
+        return copy(
+            mode = SettingsMode.ExerciseDetail,
+            draftPrimaryMuscleGroupId = primaryId,
+            pendingPrimaryMuscleGroupId = null,
+            draftSecondaryMuscleGroupIds = draftSecondaryMuscleGroupIds - primaryId,
+        )
+    }
 }
 
 private const val CARDIO_MUSCLE_GROUP_NAME = "Cardio"
@@ -260,6 +286,7 @@ class SettingsViewModel(
             draftExerciseId = null,
             draftExerciseName = "",
             draftPrimaryMuscleGroupId = null,
+            pendingPrimaryMuscleGroupId = null,
             draftSecondaryMuscleGroupIds = emptySet(),
             draftTrackedFields = emptySet(),
         )
@@ -271,13 +298,17 @@ class SettingsViewModel(
             draftExerciseId = exercise.id,
             draftExerciseName = exercise.name,
             draftPrimaryMuscleGroupId = exercise.primaryMuscleGroupId,
+            pendingPrimaryMuscleGroupId = null,
             draftSecondaryMuscleGroupIds = exercise.secondaryMuscleGroupIds.toSet(),
             draftTrackedFields = exercise.trackedFields,
         )
     }
 
     fun backFromExerciseDetail() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.ExerciseList)
+        _uiState.value = _uiState.value.copy(
+            mode = SettingsMode.ExerciseList,
+            pendingPrimaryMuscleGroupId = null,
+        )
     }
 
     fun cancelExerciseName() {
@@ -380,38 +411,33 @@ class SettingsViewModel(
     }
 
     fun startEditExerciseDetailPrimaryGroup() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.ExerciseDetailEditPrimaryGroup)
+        _uiState.value = _uiState.value.beginEditExerciseDetailPrimaryGroup()
     }
 
     fun cancelExerciseDetailEditPrimaryGroup() {
-        _uiState.value = _uiState.value.copy(mode = SettingsMode.ExerciseDetail)
+        _uiState.value = _uiState.value.cancelEditExerciseDetailPrimaryGroup()
     }
 
     fun selectExerciseDetailPrimaryMuscleGroup(id: String) {
-        _uiState.value = _uiState.value.copy(
-            draftPrimaryMuscleGroupId = id,
-            draftSecondaryMuscleGroupIds = _uiState.value.draftSecondaryMuscleGroupIds - id,
-        )
+        _uiState.value = _uiState.value.selectPendingExerciseDetailPrimaryGroup(id)
     }
 
     fun confirmExerciseDetailPrimaryGroup() {
         val state = _uiState.value
         val exerciseId = state.draftExerciseId ?: return
-        val primaryId = state.draftPrimaryMuscleGroupId
-        if (primaryId == null) {
-            _uiState.value = state.copy(errorModal = "Please choose a primary muscle group.")
-            return
-        }
+        val next = state.confirmEditExerciseDetailPrimaryGroup()
+        _uiState.value = next
+        if (next.mode != SettingsMode.ExerciseDetail) return
+        val primaryId = next.draftPrimaryMuscleGroupId ?: return
         viewModelScope.launch(Dispatchers.IO) {
             repository.updateExercise(
                 id = exerciseId,
-                name = state.draftExerciseName,
+                name = next.draftExerciseName,
                 primaryMuscleGroupId = primaryId,
-                secondaryMuscleGroupIds = state.draftSecondaryMuscleGroupIds.toList(),
-                trackedFields = state.draftTrackedFields,
+                secondaryMuscleGroupIds = next.draftSecondaryMuscleGroupIds.toList(),
+                trackedFields = next.draftTrackedFields,
             )
         }
-        _uiState.value = state.copy(mode = SettingsMode.ExerciseDetail)
     }
 
     fun startEditExerciseDetailSecondaryGroups() {
@@ -723,7 +749,7 @@ class SettingsScreen(
 
                     SettingsMode.ExerciseDetailEditPrimaryGroup -> MuscleGroupSingleSelectContent(
                         muscleGroups = state.muscleGroups,
-                        selectedId = state.draftPrimaryMuscleGroupId,
+                        selectedId = state.pendingPrimaryMuscleGroupId,
                         onBack = viewModel::cancelExerciseDetailEditPrimaryGroup,
                         onSelect = viewModel::selectExerciseDetailPrimaryMuscleGroup,
                         onDone = viewModel::confirmExerciseDetailPrimaryGroup,
