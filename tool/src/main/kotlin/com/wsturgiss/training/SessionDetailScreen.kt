@@ -37,6 +37,7 @@ import com.thelightphone.sdk.ui.LightThemeController
 import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
+import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
 import com.wsturgiss.training.model.Exercise
 import com.wsturgiss.training.model.LoggedWeightExercise
@@ -843,6 +844,9 @@ private fun ManageExercisesContent(
                     )
                 }
             } else {
+                val actionIconSizeUnits = 2f
+                val actionIconSize = actionIconSizeUnits.gridUnitsAsDp()
+                val actionIconHorizontalPadding = 8.dp
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
@@ -871,39 +875,49 @@ private fun ManageExercisesContent(
                             if (index > 0) {
                                 LightIcon(
                                     icon = LightIcons.ARROW_DOWN,
-                                    size = 2f,
+                                    size = actionIconSizeUnits,
                                     contentDescription = "Move up",
                                     modifier = Modifier
                                         .align(Alignment.CenterVertically)
-                                        .padding(horizontal = 8.dp)
+                                        .padding(horizontal = actionIconHorizontalPadding)
                                         .rotate(180f)
                                         .lightClickable(onClick = { onMoveUp(index) }),
                                 )
                             } else {
-                                Box(modifier = Modifier.size(24.dp)) // Spacer for alignment
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterVertically)
+                                        .padding(horizontal = actionIconHorizontalPadding)
+                                        .size(actionIconSize),
+                                )
                             }
 
                             if (index < session.exercises.size - 1) {
                                 LightIcon(
                                     icon = LightIcons.ARROW_DOWN,
-                                    size = 2f,
+                                    size = actionIconSizeUnits,
                                     contentDescription = "Move down",
                                     modifier = Modifier
                                         .align(Alignment.CenterVertically)
-                                        .padding(horizontal = 8.dp)
+                                        .padding(horizontal = actionIconHorizontalPadding)
                                         .lightClickable(onClick = { onMoveDown(index) }),
                                 )
                             } else {
-                                Box(modifier = Modifier.size(24.dp)) // Spacer for alignment
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterVertically)
+                                        .padding(horizontal = actionIconHorizontalPadding)
+                                        .size(actionIconSize),
+                                )
                             }
 
                             LightIcon(
                                 icon = LightIcons.TRASH,
-                                size = 2f,
+                                size = actionIconSizeUnits,
                                 contentDescription = "Delete exercise",
                                 modifier = Modifier
                                     .align(Alignment.CenterVertically)
-                                    .padding(horizontal = 8.dp)
+                                    .padding(horizontal = actionIconHorizontalPadding)
                                     .lightClickable(onClick = { onDeleteExercise(index) }),
                             )
                         }
