@@ -52,6 +52,7 @@ import com.wsturgiss.training.model.weightUnitFromStorage
 import java.util.Locale
 import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,8 +63,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 
 private val detailDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
 private val detailTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
@@ -91,16 +94,30 @@ data class SessionDetailUiState(
 private const val DEFAULT_REPS = 10
 
 class SessionDetailViewModel(
-    private val sessionId: String,
+    private val initialSessionId: String?,
     private val dataStore: DataStore<Preferences>,
     private val repository: TrainingRepository,
 ) : LightViewModel<Unit>() {
 
-    private val _uiState = MutableStateFlow(SessionDetailUiState())
+    private val _uiState = MutableStateFlow(
+        if (initialSessionId == null) {
+            SessionDetailUiState(session = newDraftWorkoutSession(), loading = false)
+        } else {
+            SessionDetailUiState(loading = true)
+        },
+    )
     val uiState: StateFlow<SessionDetailUiState> = _uiState.asStateFlow()
 
-    /** Serialises writes, so "Complete workout" lands after any edit made just before it. */
-    private val writeLock = Mutex()
+    /** Serialises writes and defers inserting empty draft sessions until an exercise is added. */
+    private val persistence = SessionPersistenceCoordinator(
+        initiallyPersisted = initialSessionId != null,
+        sink = object : SessionPersistenceSink {
+            override suspend fun insertSession(session: WorkoutSession) = repository.insertSession(session)
+            override suspend fun updateSession(session: WorkoutSession) = repository.updateSession(session)
+            override suspend fun completeSession(id: String) = repository.completeSession(id)
+            override suspend fun deleteSession(id: String) = repository.deleteSession(id)
+        },
+    )
 
     init {
         reload()
@@ -118,9 +135,14 @@ class SessionDetailViewModel(
 
     private fun reload() {
         viewModelScope.launch(Dispatchers.IO) {
+            repository.ensureSeeded()
             val unit = weightUnitFromStorage(dataStore.data.first()[TrainingPreferences.WEIGHT_UNIT])
-            val session = repository.getSession(sessionId)
-            _uiState.update { it.copy(weightUnit = unit, session = session, loading = false) }
+            if (initialSessionId == null) {
+                _uiState.update { it.copy(weightUnit = unit) }
+            } else {
+                val session = repository.getSession(initialSessionId)
+                _uiState.update { it.copy(weightUnit = unit, session = session, loading = false) }
+            }
         }
     }
 
@@ -279,19 +301,20 @@ class SessionDetailViewModel(
     }
 
     suspend fun confirmDeleteWorkout() {
-        val sessionId = _uiState.value.session?.id ?: return
+        val activeSessionId = _uiState.value.session?.id ?: return
         withContext(Dispatchers.IO) {
-            repository.deleteSession(sessionId)
+            persistence.delete(activeSessionId)
         }
     }
 
     /** Returns an error message if no set is logged yet, or null after completing. */
     suspend fun completeWorkout(): String? {
-        if (!_uiState.value.hasLoggedSets) {
+        val activeSessionId = _uiState.value.session?.id
+        if (activeSessionId == null || !_uiState.value.hasLoggedSets) {
             return "Log at least one set before completing the workout."
         }
         withContext(Dispatchers.IO) {
-            writeLock.withLock { repository.completeSession(sessionId) }
+            persistence.complete(activeSessionId)
         }
         _uiState.update { state ->
             state.copy(session = state.session?.withoutSuggestedSets())
@@ -299,17 +322,27 @@ class SessionDetailViewModel(
         return null
     }
 
+    suspend fun flushPendingWrites() {
+        withContext(Dispatchers.IO) {
+            persistence.flushPending()
+        }
+    }
+
     private fun persist(session: WorkoutSession) {
-        viewModelScope.launch(Dispatchers.IO) {
-            writeLock.withLock { repository.updateSession(session) }
+        persistence.recordMutation(session)
+        // NonCancellable so a fast system Back can't abort an in-flight insert/update/delete.
+        viewModelScope.launch(Dispatchers.IO + NonCancellable) {
+            persistence.flushPending()
         }
     }
 }
 
 class SessionDetailScreen(
     sealedActivity: SealedLightActivity,
-    private val sessionId: String,
+    private val sessionId: String? = null,
 ) : LightScreen<Unit, SessionDetailViewModel>(sealedActivity) {
+
+    private var navigatingBack = false
 
     override val viewModelClass: Class<SessionDetailViewModel>
         get() = SessionDetailViewModel::class.java
@@ -453,7 +486,15 @@ class SessionDetailScreen(
             ) {
                 SessionOverviewContent(
                     state = state,
-                    onBack = { goBack(Unit) },
+                    onBack = {
+                        if (!navigatingBack) {
+                            navigatingBack = true
+                            viewModel.viewModelScope.launch {
+                                viewModel.flushPendingWrites()
+                                goBack(Unit)
+                            }
+                        }
+                    },
                     onAddSet = { exerciseIndex ->
                         viewModel.startAddSet(exerciseIndex)
                         openAddSet(exerciseIndex = exerciseIndex, editingSetIndex = null)
@@ -1104,6 +1145,105 @@ private fun muscleGroupSummary(exercise: LoggedWeightExercise): String {
     val primary = exercise.muscleGroup.name
     return if (exercise.secondaryMuscleGroups.isEmpty()) primary
     else "$primary, Also: ${exercise.secondaryMuscleGroups.joinToString(", ") { it.name }}"
+}
+
+internal fun newDraftWorkoutSession(
+    id: String = UUID.randomUUID().toString(),
+    date: LocalDate = LocalDate.now(),
+    createdAt: Long = System.currentTimeMillis(),
+): WorkoutSession = WorkoutSession(
+    id = id,
+    name = "Workout $date",
+    date = date,
+    exercises = emptyList(),
+    createdAt = createdAt,
+    updatedAt = createdAt,
+)
+
+/** Uncompleted sessions with no exercises stay in memory and aren't persisted to Room or backups. */
+internal fun shouldPersistSession(session: WorkoutSession): Boolean =
+    session.exercises.isNotEmpty() || session.isCompleted
+
+internal interface SessionPersistenceSink {
+    suspend fun insertSession(session: WorkoutSession)
+    suspend fun updateSession(session: WorkoutSession)
+    suspend fun completeSession(id: String)
+    suspend fun deleteSession(id: String)
+}
+
+internal class SessionPersistenceCoordinator(
+    initiallyPersisted: Boolean,
+    private val sink: SessionPersistenceSink,
+) {
+    private data class PendingWrite(
+        val revision: Long,
+        val session: WorkoutSession,
+    )
+
+    private val stateLock = Any()
+    private val writeLock = Mutex()
+    private var nextRevision = 0L
+    private var latestPending: PendingWrite? = null
+    private var persistedRevision = 0L
+    private var persisted = initiallyPersisted
+    private var deleted = false
+
+    val isPersisted: Boolean
+        get() = persisted
+
+    fun recordMutation(session: WorkoutSession) {
+        synchronized(stateLock) {
+            nextRevision += 1L
+            latestPending = PendingWrite(revision = nextRevision, session = session)
+        }
+    }
+
+    suspend fun flushPending() {
+        writeLock.withLock {
+            flushPendingLocked()
+        }
+    }
+
+    suspend fun complete(sessionId: String) {
+        writeLock.withLock {
+            if (deleted) return@withLock
+            flushPendingLocked()
+            if (persisted) {
+                sink.completeSession(sessionId)
+            }
+        }
+    }
+
+    suspend fun delete(sessionId: String) {
+        writeLock.withLock {
+            if (deleted) return@withLock
+            deleted = true
+            if (persisted) {
+                sink.deleteSession(sessionId)
+                persisted = false
+            }
+        }
+    }
+
+    private suspend fun flushPendingLocked() {
+        while (!deleted) {
+            val pending = synchronized(stateLock) { latestPending } ?: return
+            if (pending.revision <= persistedRevision) return
+
+            if (shouldPersistSession(pending.session)) {
+                if (!persisted) {
+                    sink.insertSession(pending.session)
+                    persisted = true
+                } else {
+                    sink.updateSession(pending.session)
+                }
+            } else if (persisted) {
+                sink.deleteSession(pending.session.id)
+                persisted = false
+            }
+            persistedRevision = pending.revision
+        }
+    }
 }
 
 internal fun formatWeight(value: Double): String {
