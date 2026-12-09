@@ -218,6 +218,35 @@ class CardioLogScreen(
         )
     }
 
+    private val hasUnsavedData: Boolean
+        get() = durationState.isTimerRunning ||
+            durationState.hasValidDuration ||
+            (distanceTenths ?: 0) > 0
+
+    /** Leaves at once when nothing has been entered; otherwise asks before discarding. */
+    private fun leave() {
+        if (!hasUnsavedData) {
+            goBack(Unit)
+            return
+        }
+        navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Boolean>(activity) { confirmScreen ->
+                    ConfirmDeleteContent(
+                        title = exercise.name,
+                        message = CARDIO_DISCARD_MESSAGE,
+                        onCancel = { confirmScreen.goBack(null) },
+                        onConfirm = { confirmScreen.goBack(true) },
+                        confirmContentDescription = "Discard",
+                    )
+                }
+            },
+            resultCallback = { discard ->
+                if (discard) goBack(Unit)
+            },
+        )
+    }
+
     private fun openDistancePicker() {
         navigateTo(
             screenFactory = { activity ->
@@ -290,11 +319,14 @@ class CardioLogScreen(
                 distanceTenths = distanceTenths,
                 distanceUnit = distanceUnit,
                 isTimerRunning = durationState.isTimerRunning,
+                onToggleTimer = {
+                    durationState = durationState.toggleRunning(SystemClock.elapsedRealtime())
+                },
                 canSave = durationState.canSave && !isSaving,
                 isSaving = isSaving,
                 onEditDuration = ::openDurationPicker,
                 onEditDistance = ::openDistancePicker,
-                onBack = { goBack(Unit) },
+                onBack = ::leave,
                 onSave = {
                     when {
                         durationState.isTimerRunning -> showErrorModal("Pause the timer before saving.")
@@ -306,6 +338,8 @@ class CardioLogScreen(
         }
     }
 }
+
+internal const val CARDIO_DISCARD_MESSAGE = "Discard this cardio session?"
 
 private suspend fun loadCardioExercises(repository: TrainingRepository): List<Exercise> {
     val muscleGroups = repository.muscleGroups.first()
@@ -320,6 +354,7 @@ private fun LogResultsContent(
     distanceTenths: Int?,
     distanceUnit: DistanceUnit,
     isTimerRunning: Boolean,
+    onToggleTimer: () -> Unit,
     canSave: Boolean,
     isSaving: Boolean,
     onEditDuration: () -> Unit,
@@ -378,6 +413,15 @@ private fun LogResultsContent(
 
         LightBottomBar(
             items = listOf(
+                LightBarButton.LightIcon(
+                    icon = if (isTimerRunning) LightIcons.PAUSE else LightIcons.PLAY,
+                    onClick = if (isSaving) null else onToggleTimer,
+                    contentDescription = when {
+                        isTimerRunning -> "Pause"
+                        (durationSeconds ?: 0) > 0 -> "Resume"
+                        else -> "Start"
+                    },
+                ),
                 acceptBarButton(
                     ready = canSave,
                     contentDescription = "Save cardio session",
