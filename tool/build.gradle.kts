@@ -54,6 +54,11 @@ android {
         }
     }
 
+    // BuildConfig.VERSION_NAME feeds the About screen; versionName itself comes from lighttool.toml.
+    buildFeatures {
+        buildConfig = true
+    }
+
     lint {
         warningsAsErrors = false
         error += "RestrictedApi"

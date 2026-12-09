@@ -643,6 +643,16 @@ class SettingsScreen(
 
     override fun createViewModel(): SettingsViewModel = SettingsViewModel(lightContext.dataStore, repository)
 
+    private fun openAbout() {
+        navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Unit>(activity) { aboutScreen ->
+                    AboutContent(onBack = { aboutScreen.goBack(null) })
+                }
+            },
+        )
+    }
+
     private fun openMuscleGroups() {
         navigateTo(
             screenFactory = { activity ->
@@ -1103,6 +1113,7 @@ class SettingsScreen(
                     onIntervalSchemes = ::openIntervalSchemes,
                     onToggleWeightUnit = viewModel::toggleWeightUnit,
                     onToggleDistanceUnit = viewModel::toggleDistanceUnit,
+                    onAbout = ::openAbout,
                 )
             }
         }
@@ -1118,6 +1129,7 @@ private fun MenuContent(
     onIntervalSchemes: () -> Unit,
     onToggleWeightUnit: () -> Unit,
     onToggleDistanceUnit: () -> Unit,
+    onAbout: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         LightTopBar(
@@ -1145,7 +1157,55 @@ private fun MenuContent(
                 value = state.distanceUnit.displayName.uppercase(),
                 onClick = onToggleDistanceUnit,
             )
+            SettingsMenuRow(title = "About", onClick = onAbout)
         }
+    }
+}
+
+internal const val ABOUT_CONTACT_EMAIL = "opensource@williamsturgiss.net"
+internal const val ABOUT_SOURCE_URL = "github.com/wsturgiss/light-training"
+
+internal fun aboutVersionLabel(versionName: String?): String =
+    if (versionName.isNullOrBlank()) "Version unknown" else "Version $versionName"
+
+@Composable
+private fun AboutContent(onBack: () -> Unit) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        LightTopBar(
+            leftButton = LightBarButton.LightIcon(
+                icon = LightIcons.BACK,
+                onClick = onBack,
+                contentDescription = "Back",
+            ),
+            center = LightTopBarCenter.Text("About"),
+        )
+
+        LightScrollView(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            AboutRow(title = "Training", detail = aboutVersionLabel(BuildConfig.VERSION_NAME))
+            AboutRow(title = "Contact", detail = ABOUT_CONTACT_EMAIL)
+            AboutRow(title = "Source and issues", detail = ABOUT_SOURCE_URL)
+        }
+    }
+}
+
+@Composable
+private fun AboutRow(title: String, detail: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 32.dp, vertical = 16.dp),
+    ) {
+        LightText(text = title, variant = LightTextVariant.Copy)
+        LightText(
+            text = detail,
+            variant = LightTextVariant.Detail,
+            lighten = true,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 
