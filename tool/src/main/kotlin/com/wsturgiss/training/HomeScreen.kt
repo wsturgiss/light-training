@@ -229,7 +229,7 @@ private fun EmptyState() {
             lighten = true,
         )
         LightText(
-            text = "Tap Start Workout below to log your first session.",
+            text = "Tap the add button below to log your first session.",
             variant = LightTextVariant.Detail,
             lighten = true,
             modifier = Modifier.padding(top = 8.dp),

@@ -600,14 +600,14 @@ private fun SessionOverviewContent(
                     completionSummary(session)?.let { summary ->
                         LightText(
                             text = summary,
-                            variant = LightTextVariant.Fine,
+                            variant = LightTextVariant.Detail,
                             lighten = true,
                             modifier = Modifier.padding(bottom = 16.dp),
                         )
                     }
 
                     if (session.exercises.isEmpty()) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 32.dp)) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)) {
                             LightText(
                                 text = "No exercises added yet",
                                 variant = LightTextVariant.Copy,
@@ -653,7 +653,7 @@ private fun SessionOverviewContent(
                                 if (sections.logged.isNotEmpty()) {
                                     LightText(
                                         text = "Logged",
-                                        variant = LightTextVariant.Fine,
+                                        variant = LightTextVariant.Detail,
                                         lighten = true,
                                         modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
                                     )
@@ -673,7 +673,7 @@ private fun SessionOverviewContent(
                                 if (sections.suggested.isNotEmpty()) {
                                     LightText(
                                         text = "From last time",
-                                        variant = LightTextVariant.Fine,
+                                        variant = LightTextVariant.Detail,
                                         lighten = true,
                                         modifier = Modifier.padding(
                                             top = if (sections.logged.isNotEmpty()) 10.dp else 4.dp,

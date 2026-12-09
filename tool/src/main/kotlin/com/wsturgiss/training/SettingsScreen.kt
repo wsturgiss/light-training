@@ -195,6 +195,12 @@ data class SettingsUiState(
         )
     }
 
+    internal fun isDraftExerciseCardio(): Boolean {
+        val primaryId = draftPrimaryMuscleGroupId ?: return false
+        return primaryId == CARDIO_MUSCLE_GROUP_ID ||
+            muscleGroups.any { it.id == primaryId && it.isCardio() }
+    }
+
     internal fun validateRemoveMuscleGroup(group: MuscleGroup): String? = when {
         group.id == CARDIO_MUSCLE_GROUP_ID -> CARDIO_GROUP_PROTECTED_MESSAGE
         exercises.any { it.primaryMuscleGroupId == group.id } -> MUSCLE_GROUP_PRIMARY_IN_USE_MESSAGE
@@ -384,15 +390,27 @@ class SettingsViewModel(
         )
     }
 
+    fun isDraftExerciseCardio(): Boolean = _uiState.value.isDraftExerciseCardio()
+
+    fun toggleAddExerciseTrackedField(field: TrackedField) {
+        _uiState.update { it.copy(draftTrackedFields = it.draftTrackedFields.toggleTrackedField(field)) }
+    }
+
     fun finishExercise(): String? {
         val state = _uiState.value
         val primaryId = state.draftPrimaryMuscleGroupId
             ?: return "Please choose a primary muscle group."
+        val trackedFields = if (state.isDraftExerciseCardio()) {
+            state.draftTrackedFields.normalizeTrackedFields()
+        } else {
+            emptySet()
+        }
         viewModelScope.launch(Dispatchers.IO) {
             repository.addExercise(
                 name = state.draftExerciseName,
                 primaryMuscleGroupId = primaryId,
                 secondaryMuscleGroupIds = state.draftSecondaryMuscleGroupIds.toList(),
+                trackedFields = trackedFields,
             )
         }
         return null
@@ -801,11 +819,15 @@ class SettingsScreen(
                         onBack = { secondaryScreen.goBack(null) },
                         onToggle = viewModel::toggleSecondaryMuscleGroup,
                         onDone = {
-                            val error = viewModel.finishExercise()
-                            if (error != null) {
-                                secondaryScreen.showErrorModal(error)
+                            if (viewModel.isDraftExerciseCardio()) {
+                                openAddExerciseTrackedFields(secondaryScreen)
                             } else {
-                                secondaryScreen.goBack(true)
+                                val error = viewModel.finishExercise()
+                                if (error != null) {
+                                    secondaryScreen.showErrorModal(error)
+                                } else {
+                                    secondaryScreen.goBack(true)
+                                }
                             }
                         },
                     )
@@ -813,6 +835,32 @@ class SettingsScreen(
             },
             resultCallback = { finished ->
                 if (finished) primaryScreen.goBack(true)
+            },
+        )
+    }
+
+    private fun openAddExerciseTrackedFields(secondaryScreen: SubScreen<Boolean>) {
+        secondaryScreen.navigateTo(
+            screenFactory = { activity ->
+                SubScreen<Boolean>(activity) { trackScreen ->
+                    val state by viewModel.uiState.collectAsState()
+                    TrackedFieldMultiSelectContent(
+                        selectedFields = state.draftTrackedFields,
+                        onBack = { trackScreen.goBack(null) },
+                        onToggle = viewModel::toggleAddExerciseTrackedField,
+                        onDone = {
+                            val error = viewModel.finishExercise()
+                            if (error != null) {
+                                trackScreen.showErrorModal(error)
+                            } else {
+                                trackScreen.goBack(true)
+                            }
+                        },
+                    )
+                }
+            },
+            resultCallback = { finished ->
+                if (finished) secondaryScreen.goBack(true)
             },
         )
     }
@@ -1417,9 +1465,10 @@ private fun ExerciseDetailContent(
             center = LightTopBarCenter.Text("Exercise"),
         )
 
-        Column(
+        LightScrollView(
             modifier = Modifier
                 .weight(1f)
+                .fillMaxWidth()
                 .padding(horizontal = 32.dp, vertical = 16.dp),
         ) {
             LightEditableRow(superscript = "Name", label = state.draftExerciseName, onClick = onEditName)

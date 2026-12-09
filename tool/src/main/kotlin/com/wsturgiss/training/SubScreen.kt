@@ -90,6 +90,7 @@ internal fun ConfirmDeleteContent(
     message: String,
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
+    confirmContentDescription: String = "Delete",
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         LightTopBar(
@@ -124,7 +125,7 @@ internal fun ConfirmDeleteContent(
                 LightBarButton.LightIcon(
                     icon = LightIcons.ACCEPT,
                     onClick = onConfirm,
-                    contentDescription = "Delete",
+                    contentDescription = confirmContentDescription,
                 ),
             ),
         )

@@ -339,4 +339,22 @@ class SettingsUiStateTest {
         assertFalse(EXERCISE_IN_USE_MESSAGE.contains("sets", ignoreCase = true))
         assertTrue(EXERCISE_IN_USE_MESSAGE.contains("sessions", ignoreCase = true))
     }
+
+    @Test
+    fun `new exercise is cardio only when its primary group is the Cardio group`() {
+        val chest = MuscleGroup(id = "chest", name = "Chest")
+        val cardio = MuscleGroup(id = CARDIO_MUSCLE_GROUP_ID, name = "Conditioning")
+        val groups = listOf(chest, cardio)
+
+        assertFalse(SettingsUiState(muscleGroups = groups).isDraftExerciseCardio())
+        assertFalse(
+            SettingsUiState(muscleGroups = groups, draftPrimaryMuscleGroupId = "chest").isDraftExerciseCardio(),
+        )
+        assertTrue(
+            SettingsUiState(
+                muscleGroups = groups,
+                draftPrimaryMuscleGroupId = CARDIO_MUSCLE_GROUP_ID,
+            ).isDraftExerciseCardio(),
+        )
+    }
 }
