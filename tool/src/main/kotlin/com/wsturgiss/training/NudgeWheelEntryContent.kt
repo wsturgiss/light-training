@@ -54,6 +54,8 @@ class TimerControls(
     val isRunning: Boolean,
     val onToggleRunning: () -> Unit,
     val onReset: () -> Unit,
+    /** False at 0:00:00, so the play button reads "Start" rather than "Resume". */
+    val hasElapsedTime: Boolean = true,
 )
 
 @Composable
@@ -128,7 +130,11 @@ fun NudgeWheelEntryContent(
                     LightBarButton.LightIcon(
                         icon = if (timerControls.isRunning) LightIcons.PAUSE else LightIcons.PLAY,
                         onClick = timerControls.onToggleRunning,
-                        contentDescription = if (timerControls.isRunning) "Pause" else "Resume",
+                        contentDescription = when {
+                            timerControls.isRunning -> "Pause"
+                            timerControls.hasElapsedTime -> "Resume"
+                            else -> "Start"
+                        },
                     ),
                     LightBarButton.LightIcon(
                         icon = LightIcons.ACCEPT,

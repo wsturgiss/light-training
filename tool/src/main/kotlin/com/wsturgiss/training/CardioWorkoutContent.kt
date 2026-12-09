@@ -204,6 +204,7 @@ class CardioLogScreen(
                         onBack = { pickerScreen.goBack(null) },
                         timerControls = TimerControls(
                             isRunning = durationState.isTimerRunning,
+                            hasElapsedTime = (durationState.durationSeconds ?: 0) > 0,
                             onToggleRunning = {
                                 durationState = durationState.toggleRunning(SystemClock.elapsedRealtime())
                             },
