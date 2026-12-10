@@ -221,7 +221,7 @@ private fun EmptyState() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .padding(32.dp),
     ) {
         LightText(
             text = "No workouts logged yet",

@@ -119,6 +119,43 @@ data class SettingsUiState(
     val isEditingMuscleGroup: Boolean get() = draftMuscleGroupId != null
     val isEditingScheme: Boolean get() = draftSchemeId != null
 
+    internal fun beginAddExercise(): SettingsUiState = copy(
+        draftExerciseId = null,
+        draftExerciseName = "",
+        draftPrimaryMuscleGroupId = null,
+        pendingPrimaryMuscleGroupId = null,
+        draftSecondaryMuscleGroupIds = emptySet(),
+        pendingSecondaryMuscleGroupIds = null,
+        draftTrackedFields = emptySet(),
+        pendingTrackedFields = null,
+    )
+
+    internal fun beginEditExercise(exercise: Exercise): SettingsUiState = copy(
+        draftExerciseId = exercise.id,
+        draftExerciseName = exercise.name,
+        draftPrimaryMuscleGroupId = exercise.primaryMuscleGroupId,
+        pendingPrimaryMuscleGroupId = null,
+        draftSecondaryMuscleGroupIds = exercise.secondaryMuscleGroupIds.toSet(),
+        pendingSecondaryMuscleGroupIds = null,
+        draftTrackedFields = exercise.trackedFields,
+        pendingTrackedFields = null,
+    )
+
+    internal fun selectAddExercisePrimaryGroup(id: String): SettingsUiState {
+        val updated = copy(
+            draftPrimaryMuscleGroupId = id,
+            draftSecondaryMuscleGroupIds = draftSecondaryMuscleGroupIds - id,
+        )
+        return if (updated.isDraftExerciseCardio()) updated else updated.copy(draftTrackedFields = emptySet())
+    }
+
+    internal fun toggleAddExerciseTrackedField(field: TrackedField): SettingsUiState = copy(
+        draftTrackedFields = draftTrackedFields.toggleTrackedField(field),
+    )
+
+    internal fun resolvedDraftTrackedFields(): Set<TrackedField> =
+        if (isDraftExerciseCardio()) draftTrackedFields.normalizeTrackedFields() else emptySet()
+
     internal fun beginEditExerciseDetailPrimaryGroup(): SettingsUiState = copy(
         mode = SettingsMode.ExerciseDetailEditPrimaryGroup,
         pendingPrimaryMuscleGroupId = draftPrimaryMuscleGroupId,
@@ -329,29 +366,11 @@ class SettingsViewModel(
     }
 
     fun startAddExercise() {
-        _uiState.value = _uiState.value.copy(
-            draftExerciseId = null,
-            draftExerciseName = "",
-            draftPrimaryMuscleGroupId = null,
-            pendingPrimaryMuscleGroupId = null,
-            draftSecondaryMuscleGroupIds = emptySet(),
-            pendingSecondaryMuscleGroupIds = null,
-            draftTrackedFields = emptySet(),
-            pendingTrackedFields = null,
-        )
+        _uiState.update { it.beginAddExercise() }
     }
 
     fun startEditExercise(exercise: Exercise) {
-        _uiState.value = _uiState.value.copy(
-            draftExerciseId = exercise.id,
-            draftExerciseName = exercise.name,
-            draftPrimaryMuscleGroupId = exercise.primaryMuscleGroupId,
-            pendingPrimaryMuscleGroupId = null,
-            draftSecondaryMuscleGroupIds = exercise.secondaryMuscleGroupIds.toSet(),
-            pendingSecondaryMuscleGroupIds = null,
-            draftTrackedFields = exercise.trackedFields,
-            pendingTrackedFields = null,
-        )
+        _uiState.update { it.beginEditExercise(exercise) }
     }
 
     fun backFromExerciseDetail() {
@@ -372,10 +391,7 @@ class SettingsViewModel(
     }
 
     fun selectPrimaryMuscleGroup(id: String) {
-        _uiState.value = _uiState.value.copy(
-            draftPrimaryMuscleGroupId = id,
-            draftSecondaryMuscleGroupIds = _uiState.value.draftSecondaryMuscleGroupIds - id,
-        )
+        _uiState.update { it.selectAddExercisePrimaryGroup(id) }
     }
 
     fun validatePrimaryGroup(): String? =
@@ -393,18 +409,14 @@ class SettingsViewModel(
     fun isDraftExerciseCardio(): Boolean = _uiState.value.isDraftExerciseCardio()
 
     fun toggleAddExerciseTrackedField(field: TrackedField) {
-        _uiState.update { it.copy(draftTrackedFields = it.draftTrackedFields.toggleTrackedField(field)) }
+        _uiState.update { it.toggleAddExerciseTrackedField(field) }
     }
 
     fun finishExercise(): String? {
         val state = _uiState.value
         val primaryId = state.draftPrimaryMuscleGroupId
             ?: return "Please choose a primary muscle group."
-        val trackedFields = if (state.isDraftExerciseCardio()) {
-            state.draftTrackedFields.normalizeTrackedFields()
-        } else {
-            emptySet()
-        }
+        val trackedFields = state.resolvedDraftTrackedFields()
         viewModelScope.launch(Dispatchers.IO) {
             repository.addExercise(
                 name = state.draftExerciseName,

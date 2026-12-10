@@ -357,4 +357,91 @@ class SettingsUiStateTest {
             ).isDraftExerciseCardio(),
         )
     }
+
+    @Test
+    fun `starting a new exercise clears draftTrackedFields and pendingTrackedFields from previously edited exercise`() {
+        val chest = MuscleGroup(id = "chest", name = "Chest")
+        val cardio = MuscleGroup(id = CARDIO_MUSCLE_GROUP_ID, name = "Cardio")
+        val running = Exercise(
+            id = "running",
+            name = "Running",
+            primaryMuscleGroupId = CARDIO_MUSCLE_GROUP_ID,
+            secondaryMuscleGroupIds = listOf("chest"),
+            trackedFields = setOf(TrackedField.DISTANCE, TrackedField.PACE),
+        )
+        val edited = SettingsUiState(
+            muscleGroups = listOf(chest, cardio),
+            exercises = listOf(running),
+        )
+            .beginEditExercise(running)
+            .beginEditExerciseDetailTrackedFields()
+
+        assertEquals(setOf(TrackedField.DISTANCE, TrackedField.PACE), edited.draftTrackedFields)
+        assertEquals(setOf(TrackedField.DISTANCE, TrackedField.PACE), edited.pendingTrackedFields)
+
+        val freshDraft = edited.beginAddExercise()
+        assertNull(freshDraft.draftExerciseId)
+        assertEquals("", freshDraft.draftExerciseName)
+        assertNull(freshDraft.draftPrimaryMuscleGroupId)
+        assertNull(freshDraft.pendingPrimaryMuscleGroupId)
+        assertEquals(emptySet(), freshDraft.draftSecondaryMuscleGroupIds)
+        assertNull(freshDraft.pendingSecondaryMuscleGroupIds)
+        assertEquals(emptySet(), freshDraft.draftTrackedFields)
+        assertNull(freshDraft.pendingTrackedFields)
+        assertEquals(listOf(chest, cardio), freshDraft.muscleGroups)
+        assertEquals(listOf(running), freshDraft.exercises)
+    }
+
+    @Test
+    fun `starting a new exercise clears draftTrackedFields left over from an abandoned new-exercise draft`() {
+        val cardio = MuscleGroup(id = CARDIO_MUSCLE_GROUP_ID, name = "Cardio")
+        val abandoned = SettingsUiState(muscleGroups = listOf(cardio))
+            .beginAddExercise()
+            .selectAddExercisePrimaryGroup(CARDIO_MUSCLE_GROUP_ID)
+            .toggleAddExerciseTrackedField(TrackedField.PACE)
+
+        assertEquals(setOf(TrackedField.DISTANCE, TrackedField.PACE), abandoned.draftTrackedFields)
+
+        val restarted = abandoned.beginAddExercise()
+        assertEquals(emptySet(), restarted.draftTrackedFields)
+        assertNull(restarted.draftPrimaryMuscleGroupId)
+    }
+
+    @Test
+    fun `switching new-exercise primary group away from Cardio clears draftTrackedFields and resolves empty`() {
+        val chest = MuscleGroup(id = "chest", name = "Chest")
+        val cardio = MuscleGroup(id = CARDIO_MUSCLE_GROUP_ID, name = "Cardio")
+        val cardioDraft = SettingsUiState(muscleGroups = listOf(chest, cardio))
+            .beginAddExercise()
+            .selectAddExercisePrimaryGroup(CARDIO_MUSCLE_GROUP_ID)
+            .toggleAddExerciseTrackedField(TrackedField.PACE)
+
+        assertEquals(listOf(TrackedField.DISTANCE, TrackedField.PACE), cardioDraft.resolvedDraftTrackedFields().toList())
+
+        val switchedToStrength = cardioDraft.selectAddExercisePrimaryGroup("chest")
+        assertEquals("chest", switchedToStrength.draftPrimaryMuscleGroupId)
+        assertEquals(emptySet(), switchedToStrength.draftTrackedFields)
+        assertEquals(emptySet(), switchedToStrength.resolvedDraftTrackedFields())
+    }
+
+    @Test
+    fun `resolvedDraftTrackedFields ignores tracked fields on non-cardio drafts and normalizes cardio drafts`() {
+        val chest = MuscleGroup(id = "chest", name = "Chest")
+        val cardio = MuscleGroup(id = CARDIO_MUSCLE_GROUP_ID, name = "Cardio")
+        val groups = listOf(chest, cardio)
+
+        val nonCardioWithStale = SettingsUiState(
+            muscleGroups = groups,
+            draftPrimaryMuscleGroupId = "chest",
+            draftTrackedFields = setOf(TrackedField.DISTANCE, TrackedField.PACE),
+        )
+        assertEquals(emptySet(), nonCardioWithStale.resolvedDraftTrackedFields())
+
+        val cardioPaceOnly = SettingsUiState(
+            muscleGroups = groups,
+            draftPrimaryMuscleGroupId = CARDIO_MUSCLE_GROUP_ID,
+            draftTrackedFields = setOf(TrackedField.PACE),
+        )
+        assertEquals(listOf(TrackedField.DISTANCE, TrackedField.PACE), cardioPaceOnly.resolvedDraftTrackedFields().toList())
+    }
 }
