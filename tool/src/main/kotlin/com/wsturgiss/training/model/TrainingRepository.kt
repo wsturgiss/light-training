@@ -1,16 +1,22 @@
 package com.wsturgiss.training.model
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import com.wsturgiss.training.backup.SessionExportStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.Clock
 import java.util.UUID
 
 /** Room-backed store. Every session write is also mirrored to [exportStore] for backups. */
 class TrainingRepository private constructor(
     database: TrainingDatabase,
     private val exportStore: SessionExportStore,
+    private val dataStore: DataStore<Preferences>,
     private val now: () -> Long = { System.currentTimeMillis() },
 ) {
     private val muscleGroupDao = database.muscleGroupDao()
@@ -65,6 +71,10 @@ class TrainingRepository private constructor(
         }
 
         exportStore.removeAllExcept((workouts.map { it.id } + cardio.map { it.id }).toSet())
+
+        currentPlan()?.let { plan ->
+            if (!exportStore.isPlanUpToDate(plan.updatedAt)) exportStore.writePlan(plan)
+        }
         exportsSynced = true
     }
 
@@ -92,6 +102,26 @@ class TrainingRepository private constructor(
         val session = cardioSessionDao.getById(id)?.toModel() ?: return
         val names = exerciseNamesFor(listOf(session.exerciseId))
         exportStore.writeCardio(session, names.nameFor(session.exerciseId))
+    }
+
+    val plan: Flow<TrainingPlan?> = dataStore.data.map { prefs ->
+        prefs[TrainingPreferences.PLAN]?.let(::trainingPlanFromStorage)
+    }
+
+    suspend fun currentPlan(): TrainingPlan? = plan.first()
+
+    suspend fun savePlan(plan: TrainingPlan) {
+        val stamped = plan.copy(updatedAt = now())
+        dataStore.edit { prefs -> prefs[TrainingPreferences.PLAN] = trainingPlanToStorage(stamped) }
+        exportStore.writePlan(stamped)
+    }
+
+    suspend fun recordedWorkouts(): List<RecordedWorkout> =
+        PlanProgress.recordedWorkouts(listSessions(), cardioSessionDao.getAll().map { it.toModel() })
+
+    suspend fun planSummary(clock: Clock = Clock.systemUTC()): PlanSummary? {
+        val plan = currentPlan()?.takeIf { it.rotation.isNotEmpty() } ?: return null
+        return PlanProgress.summarize(plan, recordedWorkouts(), PlanProgress.today(clock))
     }
 
     suspend fun addMuscleGroup(name: String): MuscleGroup {
@@ -329,9 +359,10 @@ class TrainingRepository private constructor(
         internal fun getInstance(
             databaseProvider: () -> TrainingDatabase,
             exportStoreProvider: () -> SessionExportStore,
+            dataStoreProvider: () -> DataStore<Preferences>,
         ): TrainingRepository {
             return instance ?: synchronized(this) {
-                instance ?: TrainingRepository(databaseProvider(), exportStoreProvider())
+                instance ?: TrainingRepository(databaseProvider(), exportStoreProvider(), dataStoreProvider())
                     .also { instance = it }
             }
         }

@@ -11,4 +11,5 @@ internal fun SealedLightContext.trainingRepository(): TrainingRepository =
             buildDatabase(TrainingDatabase::class.java, TrainingRepository.DATABASE_NAME)
         },
         exportStoreProvider = { SessionExportStore.inSharedFiles(filesDir) },
+        dataStoreProvider = { dataStore },
     )

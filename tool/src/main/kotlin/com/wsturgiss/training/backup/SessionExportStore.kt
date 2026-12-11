@@ -3,7 +3,9 @@ package com.wsturgiss.training.backup
 import com.thelightphone.toolmanager.LightFileProvider
 import com.wsturgiss.training.model.CardioSession
 import com.wsturgiss.training.model.LoggedWeightExercise
+import com.wsturgiss.training.model.PlanProgress
 import com.wsturgiss.training.model.SetStatus
+import com.wsturgiss.training.model.TrainingPlan
 import com.wsturgiss.training.model.WorkoutSession
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -66,6 +68,23 @@ internal class SessionExportStore(
         )
     }
 
+    fun writePlan(plan: TrainingPlan) {
+        val payload = PlanJson(
+            updatedAt = isoOrNull(plan.updatedAt),
+            sessionsPerWeek = plan.sessionsPerWeek,
+            rotation = plan.rotation.map { PlanSlotJson(name = it.name, kind = it.kind.name.lowercase()) },
+        )
+        write(
+            id = PLAN_FILE_ID,
+            fileName = PLAN_FILE_NAME,
+            body = json.encodeToString(payload),
+            modifiedAt = plan.updatedAt,
+        )
+    }
+
+    fun isPlanUpToDate(updatedAt: Long): Boolean =
+        planFile().takeIf { it.isFile }?.lastModified() == updatedAt
+
     /** Exact match on purpose: a coarse filesystem clock only costs a redundant rewrite. */
     fun isUpToDate(id: String, updatedAt: Long): Boolean =
         exportsFor(id).singleOrNull()?.lastModified() == updatedAt
@@ -82,13 +101,13 @@ internal class SessionExportStore(
 
     /** `(lowerBound, upperBound]`, so a file is never reported for two windows. */
     fun filesModifiedIn(lowerBound: Long, upperBound: Long): List<File> =
-        exportFiles()
+        backedUpFiles()
             .filter { it.lastModified() > lowerBound && it.lastModified() <= upperBound }
             .sortedBy { it.name }
 
-    fun earliestTimestamp(): Long? = exportFiles().minOfOrNull { it.lastModified() }
+    fun earliestTimestamp(): Long? = backedUpFiles().minOfOrNull { it.lastModified() }
 
-    fun allFiles(): List<File> = exportFiles().sortedBy { it.name }
+    fun allFiles(): List<File> = backedUpFiles().sortedBy { it.name }
 
     fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -125,8 +144,16 @@ internal class SessionExportStore(
         target.setLastModified(modifiedAt)
     }
 
+    /** Session exports only; excludes [PLAN_FILE_NAME] so session pruning leaves it intact. */
     private fun exportFiles(): List<File> =
-        root.listFiles()?.filter { it.isFile && it.name.endsWith(FILE_SUFFIX) }.orEmpty()
+        root.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(FILE_SUFFIX) && it.name != PLAN_FILE_NAME }
+            .orEmpty()
+
+    private fun planFile(): File = File(root, PLAN_FILE_NAME)
+
+    private fun backedUpFiles(): List<File> =
+        exportFiles() + listOfNotNull(planFile().takeIf { it.isFile })
 
     private fun exportsFor(id: String): List<File> =
         exportFiles().filter { it.name.endsWith("$PART_SEPARATOR$id$FILE_SUFFIX") }
@@ -143,6 +170,10 @@ internal class SessionExportStore(
     internal companion object {
         /** Also declared as backed up in ToolEntryPoint. */
         const val SHARED_PATH = "sessions"
+
+        /** No [PART_SEPARATOR] in filename, so session bookkeeping never matches it. */
+        const val PLAN_FILE_NAME = "training-plan.json"
+        private const val PLAN_FILE_ID = "training-plan"
 
         private const val LEGACY_DIRECTORY_NAME = "backup"
         private const val SCRATCH_DIRECTORY_NAME = "export-scratch"
@@ -208,6 +239,19 @@ private data class WorkoutJson(
     val updatedAt: String?,
     val totalSets: Int,
     val exercises: List<ExerciseJson>,
+)
+
+@Serializable
+private data class PlanSlotJson(val name: String, val kind: String)
+
+@Serializable
+private data class PlanJson(
+    val kind: String = "plan",
+    val updatedAt: String?,
+    val sessionsPerWeek: Int,
+    val weekStartsOn: String = "monday",
+    val timeZone: String = PlanProgress.ZONE.id,
+    val rotation: List<PlanSlotJson>,
 )
 
 @Serializable

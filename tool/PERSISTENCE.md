@@ -59,6 +59,12 @@ arguably correct for an archive, but it is a choice, not an accident.
 Deleting a session deletes its local export and nothing in the cloud. The remote copy is an
 archive, not a mirror.
 
+The weekly plan (rotation and sessions-per-week target) is stored in DataStore and mirrored to the
+same `filesDir/shared/sessions/` directory as `training-plan.json`, with the plan's `updatedAt` as
+its modification time. Its filename has no `__`, so `removeAllExcept` never treats it as a session
+export. Plan progress (next slot and weekly session counts) is never stored; `PlanProgress` derives
+it from logged sessions on every load.
+
 Files are written to `filesDir/export-scratch/` and moved into place. The OS lists the shared
 folder whenever it likes and doesn't filter by name, so a half-written scratch file inside it
 could be backed up as-is.

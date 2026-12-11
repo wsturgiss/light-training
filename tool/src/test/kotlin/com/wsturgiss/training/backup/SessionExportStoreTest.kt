@@ -3,6 +3,9 @@ package com.wsturgiss.training.backup
 import com.wsturgiss.training.model.CardioSession
 import com.wsturgiss.training.model.LoggedWeightExercise
 import com.wsturgiss.training.model.MuscleGroup
+import com.wsturgiss.training.model.PlanSlot
+import com.wsturgiss.training.model.PlanSlotKind
+import com.wsturgiss.training.model.TrainingPlan
 import com.wsturgiss.training.model.WeightSet
 import com.wsturgiss.training.model.WorkoutSession
 import kotlinx.serialization.json.Json
@@ -294,6 +297,75 @@ class SessionExportStoreTest {
         assertFalse(File(root, "backup").exists())
         assertEquals(1, File(root, "shared/${SessionExportStore.SHARED_PATH}").listFiles()!!.size)
     }
+
+    @Test
+    fun `plan export is written with the plan's updatedAt and reads without the app`() {
+        store.writePlan(samplePlan(updatedAt = UPDATED_AT))
+
+        val file = store.allFiles().single()
+        assertEquals(SessionExportStore.PLAN_FILE_NAME, file.name)
+        assertEquals(UPDATED_AT, file.lastModified())
+
+        val body = Json.parseToJsonElement(file.readText()).jsonObject
+        assertEquals("plan", body.string("kind"))
+        assertEquals("3", body.string("sessionsPerWeek"))
+        assertEquals("monday", body.string("weekStartsOn"))
+        assertEquals("America/New_York", body.string("timeZone"))
+        val rotation = body["rotation"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("Lift A", "Cardio"), rotation.map { it.string("name") })
+        assertEquals(listOf("strength", "cardio"), rotation.map { it.string("kind") })
+    }
+
+    @Test
+    fun `plan export is backed up in its window and survives session pruning`() {
+        store.writeWorkout(workout(id = SESSION_ID, updatedAt = UPDATED_AT))
+        store.writePlan(samplePlan(updatedAt = UPDATED_AT + 10))
+
+        store.removeAllExcept(setOf(SESSION_ID))
+        store.removeAllExcept(emptySet())
+
+        assertEquals(listOf(SessionExportStore.PLAN_FILE_NAME), store.allFiles().map { it.name })
+        assertEquals(
+            listOf(SessionExportStore.PLAN_FILE_NAME),
+            store.filesModifiedIn(UPDATED_AT, UPDATED_AT + 10).map { it.name },
+        )
+        assertEquals(UPDATED_AT + 10, store.earliestTimestamp())
+    }
+
+    @Test
+    fun `isPlanUpToDate tracks the plan's updatedAt`() {
+        assertFalse(store.isPlanUpToDate(UPDATED_AT))
+        store.writePlan(samplePlan(updatedAt = UPDATED_AT))
+        assertTrue(store.isPlanUpToDate(UPDATED_AT))
+        assertFalse(store.isPlanUpToDate(UPDATED_AT + 1))
+    }
+
+    @Test
+    fun `rewriting the plan replaces its export instead of adding one`() {
+        store.writePlan(samplePlan(updatedAt = UPDATED_AT))
+        store.writePlan(samplePlan(updatedAt = UPDATED_AT + 1).copy(sessionsPerWeek = 4))
+
+        val file = store.allFiles().single()
+        assertEquals("4", Json.parseToJsonElement(file.readText()).jsonObject.string("sessionsPerWeek"))
+    }
+
+    @Test
+    fun `plan scratch files are written outside the shared directory`() {
+        val shared = File(root, "shared/sessions")
+        val scratch = File(root, "scratch")
+        val split = SessionExportStore(shared, scratchDir = scratch)
+
+        split.writePlan(samplePlan(updatedAt = UPDATED_AT))
+
+        assertEquals(listOf(SessionExportStore.PLAN_FILE_NAME), shared.listFiles()!!.map { it.name })
+        assertEquals(0, scratch.listFiles()!!.size)
+    }
+
+    private fun samplePlan(updatedAt: Long) = TrainingPlan(
+        rotation = listOf(PlanSlot("Lift A", PlanSlotKind.STRENGTH), PlanSlot("Cardio", PlanSlotKind.CARDIO)),
+        sessionsPerWeek = 3,
+        updatedAt = updatedAt,
+    )
 
     private fun workout(
         id: String,
