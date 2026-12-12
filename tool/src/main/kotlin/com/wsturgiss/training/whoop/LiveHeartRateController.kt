@@ -112,7 +112,7 @@ class LiveHeartRateController(
     internal companion object {
         const val STATUS_UNSUPPORTED = "This phone has no Bluetooth LE."
         const val STATUS_BLUETOOTH_OFF = "Bluetooth is off. Turn it on in LightOS Settings."
-        const val STATUS_PERMISSION_NEEDED = "Connect asks for Bluetooth access first."
+        const val STATUS_PERMISSION_NEEDED = "Tap Connect to allow Bluetooth."
         const val STATUS_PERMISSION_DENIED = "Bluetooth access was not allowed."
         const val STATUS_NOT_PAIRED = "No WHOOP paired. Pair it in LightOS Settings, under Bluetooth."
         const val STATUS_IDLE = "Not connected"
