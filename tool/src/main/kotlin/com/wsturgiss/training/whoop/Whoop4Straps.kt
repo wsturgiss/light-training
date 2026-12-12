@@ -15,6 +15,9 @@ data class Whoop4Strap(val address: String, val name: String)
 interface Whoop4Straps {
     val availability: LightBleAvailability
 
+    /** Emits [availability] when collected, then again when Bluetooth is switched on or off. */
+    fun observeAvailability(): Flow<LightBleAvailability>
+
     /** Shows Android's Bluetooth permission prompt. */
     fun requestPermissions()
 
@@ -29,6 +32,8 @@ interface Whoop4Straps {
 
 class LightBleWhoop4Straps(private val ble: LightBle) : Whoop4Straps {
     override val availability: LightBleAvailability get() = ble.availability
+
+    override fun observeAvailability(): Flow<LightBleAvailability> = ble.observeAvailability()
 
     override fun requestPermissions() {
         ble.requestPermissions()

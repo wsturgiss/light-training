@@ -5,7 +5,7 @@ identical to Light's release. `tool/` on this branch needs the patch to build.
 
 | Patch | What it adds |
 |---|---|
-| `bluetooth-le.patch` | The `bluetooth-le` capability and `lightContext.ble` (`LightBle`): permission prompt, bonded devices, scan, connect, discover services, subscribe, write. Nothing in it is specific to one device. |
+| `bluetooth-le.patch` | The `bluetooth-le` capability and `lightContext.ble` (`LightBle`): permission prompt, following Bluetooth being switched on or off, bonded devices, scan, connect, discover services, subscribe, write. Nothing in it is specific to one device. |
 
 ```sh
 scripts/sdk-patches.sh apply

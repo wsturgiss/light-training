@@ -32,9 +32,38 @@ class LiveHeartRateController(
 
     private var session: Job? = null
     private var connectAfterPermission = false
+    private var availabilityWatch: Job? = null
 
-    /** Re-reads Bluetooth and the bonded strap. Call it whenever the screen comes to the front. */
+    /** What [showIdle] last found, so that [onAvailability] only acts on a change. */
+    private var idleAvailability: LightBleAvailability? = null
+
+    /**
+     * Re-reads Bluetooth and the bonded strap, then follows Bluetooth being
+     * switched on or off until [onHide]. Call it whenever the screen comes to the front.
+     */
     fun onShow() {
+        refresh()
+        availabilityWatch?.cancel()
+        availabilityWatch = scope.launch { straps.observeAvailability().collect(::onAvailability) }
+    }
+
+    /** Lets go of the strap and stops following Bluetooth. Call it whenever the screen leaves the front. */
+    fun onHide() {
+        availabilityWatch?.cancel()
+        availabilityWatch = null
+        disconnect()
+    }
+
+    /** Bluetooth going off ends the session. Coming back on offers Connect and never connects by itself. */
+    private fun onAvailability(availability: LightBleAvailability) {
+        if (_state.value.action == LiveHeartRateAction.DISCONNECT) {
+            if (availability != LightBleAvailability.Ready) disconnect()
+        } else if (availability != idleAvailability) {
+            showIdle()
+        }
+    }
+
+    private fun refresh() {
         if (_state.value.action == LiveHeartRateAction.DISCONNECT) return
         val askedForPermission = connectAfterPermission
         connectAfterPermission = false
@@ -93,7 +122,9 @@ class LiveHeartRateController(
 
     /** Shows the not-connected state. [status] replaces the usual line while Connect is possible. */
     private fun showIdle(status: String? = null) {
-        _state.value = when (straps.availability) {
+        val availability = straps.availability
+        idleAvailability = availability
+        _state.value = when (availability) {
             LightBleAvailability.Unsupported -> LiveHeartRateState(status = STATUS_UNSUPPORTED)
             LightBleAvailability.Disabled -> LiveHeartRateState(status = STATUS_BLUETOOTH_OFF)
             LightBleAvailability.PermissionMissing ->
@@ -111,7 +142,7 @@ class LiveHeartRateController(
 
     internal companion object {
         const val STATUS_UNSUPPORTED = "This phone has no Bluetooth LE."
-        const val STATUS_BLUETOOTH_OFF = "Bluetooth is off. Turn it on in LightOS Settings."
+        const val STATUS_BLUETOOTH_OFF = "Bluetooth is off. Turn it on in LightOS Settings for live heart rate."
         const val STATUS_PERMISSION_NEEDED = "Tap Connect to allow Bluetooth."
         const val STATUS_PERMISSION_DENIED = "Bluetooth access was not allowed."
         const val STATUS_NOT_PAIRED = "No WHOOP paired. Pair it in LightOS Settings, under Bluetooth."
@@ -120,6 +151,7 @@ class LiveHeartRateController(
         const val STATUS_WAITING = "Connected, waiting for heart rate"
         const val STATUS_LIVE = "Live"
         const val STATUS_TIME_LIMIT = "Stopped after 30 minutes to save strap battery."
+        const val STATUS_LINK_LOST = "The strap disconnected or is out of range. Tap Connect to try again."
         const val STATUS_NOT_BONDED = "The strap refused. Pair it again in LightOS Settings, under Bluetooth."
 
         /** GATT insufficient authentication and insufficient encryption: the link isn't bonded. */
@@ -128,7 +160,7 @@ class LiveHeartRateController(
         fun statusForFailure(e: LightBleException): String = when (e.gattStatus) {
             null -> "Connection failed: ${e.message}"
             in NOT_BONDED_STATUSES -> STATUS_NOT_BONDED
-            else -> "Connection lost. Bluetooth status ${e.gattStatus}."
+            else -> STATUS_LINK_LOST
         }
     }
 }

@@ -43,8 +43,8 @@ class LiveHeartRateViewModel(straps: Whoop4Straps) : LightViewModel<Unit>() {
     fun disconnect() = controller.disconnect()
 
     override fun onScreenShow(screen: SimpleLightScreen<Unit>) = controller.onShow()
-    override fun onScreenHide(screen: SimpleLightScreen<Unit>) = controller.disconnect()
-    override fun onAppPause() = controller.disconnect()
+    override fun onScreenHide(screen: SimpleLightScreen<Unit>) = controller.onHide()
+    override fun onAppPause() = controller.onHide()
 }
 
 /** Live heart rate from the WHOOP 4.0 strap paired with this phone. */
