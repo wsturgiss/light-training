@@ -1,0 +1,742 @@
+diff --git a/plugin/src/main/kotlin/com/thelightphone/plugin/LightToolMetadata.kt b/plugin/src/main/kotlin/com/thelightphone/plugin/LightToolMetadata.kt
+index 9fca90f1..60073e62 100644
+--- a/plugin/src/main/kotlin/com/thelightphone/plugin/LightToolMetadata.kt
++++ b/plugin/src/main/kotlin/com/thelightphone/plugin/LightToolMetadata.kt
+@@ -224,9 +224,15 @@ object LightToolPolicy {
+     const val CLEARTEXT_HTTP: String = "cleartext-http"
+     /** Scheduled alerts that wake the device and bring the tool forward. */
+     const val ALERTS: String = "alerts"
++    /**
++     * Bluetooth Low Energy scanning and GATT connections through the SDK's
++     * `LightBle`. Scans never derive location, so BLUETOOTH_SCAN carries the
++     * `neverForLocation` flag and no location permission is needed.
++     */
++    const val BLUETOOTH_LE: String = "bluetooth-le"
+ 
+     val ALLOWED_CAPABILITIES: Set<String> =
+-        setOf(DETACHED_AUDIO, AUDIO_DASH, TOOL_MANAGER_PROVIDER, CLEARTEXT_HTTP, ALERTS)
++        setOf(DETACHED_AUDIO, AUDIO_DASH, TOOL_MANAGER_PROVIDER, CLEARTEXT_HTTP, ALERTS, BLUETOOTH_LE)
+ 
+     /** media3 version the SDK is built against, generated from its catalog. */
+     val MEDIA3_VERSION: String = LightSdkPlugin.readResourceLines("media3-version.txt").single()
+@@ -255,6 +261,15 @@ object LightToolPolicy {
+             "android.permission.POST_NOTIFICATIONS",
+             "android.permission.RECEIVE_BOOT_COMPLETED",
+         ),
++        BLUETOOTH_LE to listOf(
++            "android.permission.BLUETOOTH_SCAN",
++            "android.permission.BLUETOOTH_CONNECT",
++        ),
++    )
++
++    /** Extra `android:usesPermissionFlags` for a generated `<uses-permission>`. */
++    val PERMISSION_USAGE_FLAGS: Map<String, String> = mapOf(
++        "android.permission.BLUETOOTH_SCAN" to "neverForLocation",
+     )
+ 
+     /**
+@@ -283,6 +298,8 @@ object LightToolPolicy {
+         "android.permission.ACCESS_FINE_LOCATION" to listOf("android.hardware.location.gps"),
+         "android.permission.ACCESS_COARSE_LOCATION" to listOf("android.hardware.location.network"),
+         "android.permission.NFC" to listOf("android.hardware.nfc"),
++        "android.permission.BLUETOOTH_SCAN" to listOf("android.hardware.bluetooth_le"),
++        "android.permission.BLUETOOTH_CONNECT" to listOf("android.hardware.bluetooth_le"),
+     )
+ 
+     /**
+diff --git a/plugin/src/main/kotlin/com/thelightphone/plugin/ManifestGenerator.kt b/plugin/src/main/kotlin/com/thelightphone/plugin/ManifestGenerator.kt
+index 0cc29541..ff140fdb 100644
+--- a/plugin/src/main/kotlin/com/thelightphone/plugin/ManifestGenerator.kt
++++ b/plugin/src/main/kotlin/com/thelightphone/plugin/ManifestGenerator.kt
+@@ -29,7 +29,10 @@ object ManifestGenerator {
+                 }
+         ).distinct()
+         for (perm in permissions) {
+-            appendLine("""    <uses-permission android:name="${xmlAttr(perm)}" />""")
++            val flags = LightToolPolicy.PERMISSION_USAGE_FLAGS[perm]
++                ?.let { """ android:usesPermissionFlags="${xmlAttr(it)}"""" }
++                .orEmpty()
++            appendLine("""    <uses-permission android:name="${xmlAttr(perm)}"$flags />""")
+         }
+         // Emit Play-Store-inferred hardware features as required="false" so
+         // PermissionImpliesUnsupportedChromeOsHardware lint stays quiet and
+diff --git a/plugin/src/test/kotlin/com/thelightphone/plugin/LightToolMetadataTest.kt b/plugin/src/test/kotlin/com/thelightphone/plugin/LightToolMetadataTest.kt
+index 0aabaf88..6aad3caa 100644
+--- a/plugin/src/test/kotlin/com/thelightphone/plugin/LightToolMetadataTest.kt
++++ b/plugin/src/test/kotlin/com/thelightphone/plugin/LightToolMetadataTest.kt
+@@ -228,6 +228,37 @@ class LightToolMetadataTest {
+         assert(ex.message!!.contains("detached-audio")) { ex.message ?: "" }
+     }
+ 
++    @Test
++    fun `bluetooth permissions come from the bluetooth-le capability`(@TempDir dir: Path) {
++        val file = writeToml(dir, """
++            [tool]
++            id = "com.example.mytool"
++            label = "X"
++            versionCode = 1
++            versionName = "1.0.0"
++            serverPackage = "com.lightos"
++            permissions = ["android.permission.BLUETOOTH_SCAN"]
++        """.trimIndent())
++
++        val ex = assertThrows<LightToolMetadataException> { LightToolMetadata.parse(file) }
++        assert(ex.message!!.contains("bluetooth-le")) { ex.message ?: "" }
++    }
++
++    @Test
++    fun `bluetooth-le capability parses`(@TempDir dir: Path) {
++        val file = writeToml(dir, """
++            [tool]
++            id = "com.example.mytool"
++            label = "X"
++            versionCode = 1
++            versionName = "1.0.0"
++            serverPackage = "com.lightos"
++            capabilities = ["bluetooth-le"]
++        """.trimIndent())
++
++        assertEquals(listOf("bluetooth-le"), LightToolMetadata.parse(file).capabilities)
++    }
++
+     @Test
+     fun `missing file fails`(@TempDir dir: Path) {
+         val file = dir.resolve("lighttool.toml").toFile()
+diff --git a/plugin/src/test/kotlin/com/thelightphone/plugin/ManifestGeneratorTest.kt b/plugin/src/test/kotlin/com/thelightphone/plugin/ManifestGeneratorTest.kt
+index 78da0fb1..afd2015c 100644
+--- a/plugin/src/test/kotlin/com/thelightphone/plugin/ManifestGeneratorTest.kt
++++ b/plugin/src/test/kotlin/com/thelightphone/plugin/ManifestGeneratorTest.kt
+@@ -118,6 +118,24 @@ class ManifestGeneratorTest {
+         }
+     }
+ 
++    @Test
++    fun `bluetooth-le capability emits scan without location and connect`() {
++        val xml = render(capabilities = listOf(LightToolPolicy.BLUETOOTH_LE))
++        assertTrue(
++            xml.contains("""<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />"""),
++            "expected BLUETOOTH_SCAN with neverForLocation; got:\n$xml"
++        )
++        assertTrue(xml.contains("""<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />"""))
++        val feature = """<uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />"""
++        assertTrue(xml.split(feature).size == 2, "expected exactly one bluetooth_le uses-feature; got:\n$xml")
++        assertFalse(xml.contains("LOCATION"))
++    }
++
++    @Test
++    fun `without bluetooth-le the manifest never mentions bluetooth`() {
++        assertFalse(render().contains("BLUETOOTH"))
++    }
++
+     @Test
+     fun `camera permission emits a matching uses-feature`() {
+         // Without this, lint trips PermissionImpliesUnsupportedChromeOsHardware.
+diff --git a/sdk/client/src/main/kotlin/com/thelightphone/sdk/LightActivity.kt b/sdk/client/src/main/kotlin/com/thelightphone/sdk/LightActivity.kt
+index 2511a37d..3af771fa 100644
+--- a/sdk/client/src/main/kotlin/com/thelightphone/sdk/LightActivity.kt
++++ b/sdk/client/src/main/kotlin/com/thelightphone/sdk/LightActivity.kt
+@@ -32,6 +32,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+ import com.thelightphone.lp3Keyboard.ui.LightDeviceKeys
+ import com.thelightphone.sdk.shared.LightServiceMethod
+ import com.thelightphone.lp3Keyboard.textentry.TextEntryRequest
++import com.thelightphone.sdk.ble.LightBle
+ import com.thelightphone.sdk.textentry.LightTextEditResult
+ import com.thelightphone.sdk.textentry.LightTextEntry
+ import com.thelightphone.sdk.textentry.TextEditOptions
+@@ -324,6 +325,7 @@ class SealedLightContext(internal val androidContext: Context) {
+     val contacts: LightContacts by lazy { LightContacts(androidContext) }
+     val connectivity: LightConnectivity by lazy { LightConnectivity(androidContext) }
+     val textEntry: LightTextEntry by lazy { LightTextEntry(androidContext) }
++    val ble: LightBle by lazy { LightBle(androidContext) }
+     fun readAsset(path: String): ByteArray = androidContext.assets.open(path).use { it.readBytes() }
+ }
+ /**
+diff --git a/sdk/client/src/main/kotlin/com/thelightphone/sdk/ble/GattOperationQueue.kt b/sdk/client/src/main/kotlin/com/thelightphone/sdk/ble/GattOperationQueue.kt
+new file mode 100644
+index 00000000..c19976df
+--- /dev/null
++++ b/sdk/client/src/main/kotlin/com/thelightphone/sdk/ble/GattOperationQueue.kt
+@@ -0,0 +1,72 @@
++package com.thelightphone.sdk.ble
++
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.NonCancellable
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
++import kotlinx.coroutines.withContext
++import kotlinx.coroutines.withTimeoutOrNull
++
++/**
++ * Runs GATT operations one at a time. Android accepts a single outstanding
++ * operation per connection and refuses the next until the callback arrives.
++ */
++internal class GattOperationQueue {
++
++    private class Pending(val key: Any, val status: CompletableDeferred<Int>)
++
++    private val mutex = Mutex()
++    private val lock = Any()
++    private var pending: Pending? = null
++    private var closedReason: LightBleException? = null
++
++    /**
++     * Calls [start], then waits for [complete] with the same [key]. Throws
++     * [LightBleException] on a failure status, a timeout, or [close]. An
++     * operation that has started is not cancellable, so that the next one isn't
++     * refused as busy; [timeoutMillis] bounds the wait.
++     */
++    suspend fun run(key: Any, description: String, timeoutMillis: Long, start: () -> Unit) {
++        mutex.withLock {
++            withContext(NonCancellable) {
++                val operation = Pending(key, CompletableDeferred())
++                synchronized(lock) {
++                    closedReason?.let { throw it.copy() }
++                    pending = operation
++                }
++                try {
++                    start()
++                    val status = withTimeoutOrNull(timeoutMillis) { operation.status.await() }
++                        ?: throw LightBleException("$description timed out")
++                    if (status != STATUS_SUCCESS) {
++                        throw LightBleException("$description failed: status $status", status)
++                    }
++                } finally {
++                    synchronized(lock) { pending = null }
++                }
++            }
++        }
++    }
++
++    /** Finishes the running operation if its key is [key]; other callbacks are ignored. */
++    fun complete(key: Any, status: Int) {
++        synchronized(lock) { pending?.takeIf { it.key == key } }?.status?.complete(status)
++    }
++
++    /** Fails the running operation and every later one with [reason]. Only the first call counts. */
++    fun close(reason: LightBleException) {
++        val running = synchronized(lock) {
++            if (closedReason != null) return
++            closedReason = reason
++            pending
++        }
++        running?.status?.completeExceptionally(reason.copy())
++    }
++
++    private fun LightBleException.copy() = LightBleException(message.orEmpty(), gattStatus)
++
++    private companion object {
++        /** `BluetoothGatt.GATT_SUCCESS`. */
++        const val STATUS_SUCCESS = 0
++    }
++}
+diff --git a/sdk/client/src/main/kotlin/com/thelightphone/sdk/ble/LightBle.kt b/sdk/client/src/main/kotlin/com/thelightphone/sdk/ble/LightBle.kt
+new file mode 100644
+index 00000000..69a50079
+--- /dev/null
++++ b/sdk/client/src/main/kotlin/com/thelightphone/sdk/ble/LightBle.kt
+@@ -0,0 +1,179 @@
++package com.thelightphone.sdk.ble
++
++import android.Manifest
++import android.annotation.SuppressLint
++import android.app.Activity
++import android.bluetooth.BluetoothAdapter
++import android.bluetooth.BluetoothDevice
++import android.bluetooth.BluetoothManager
++import android.bluetooth.le.ScanCallback
++import android.bluetooth.le.ScanFilter
++import android.bluetooth.le.ScanResult
++import android.bluetooth.le.ScanSettings
++import android.content.Context
++import android.content.pm.PackageManager
++import android.os.ParcelUuid
++import android.util.Log
++import kotlinx.coroutines.channels.awaitClose
++import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.callbackFlow
++import java.util.UUID
++
++enum class LightBleAvailability {
++    /** No Bluetooth LE hardware or no adapter. */
++    Unsupported,
++
++    /** BLUETOOTH_SCAN or BLUETOOTH_CONNECT is not granted; see [LightBle.requestPermissions]. */
++    PermissionMissing,
++
++    /** Bluetooth is switched off. */
++    Disabled,
++    Ready,
++}
++
++data class LightBleDevice(
++    val address: String,
++    val name: String?,
++    /** Signal strength in dBm, or null for a device that wasn't found by a scan. */
++    val rssi: Int?,
++    /** Services listed in the advertisement. Empty for a device that wasn't found by a scan. */
++    val advertisedServices: List<UUID>,
++    /** Bonded to this phone. */
++    val bonded: Boolean,
++)
++
++/** [gattStatus] is the raw `BluetoothGatt` status code, when the failure came with one. */
++class LightBleException(message: String, val gattStatus: Int? = null) : Exception(message)
++
++/**
++ * Bluetooth Low Energy for tools that declare the `bluetooth-le` capability:
++ * scanning, the phone's bonded devices, and GATT connections. Android's
++ * Bluetooth objects stay inside the SDK.
++ */
++class LightBle internal constructor(private val context: Context) {
++
++    private val adapter: BluetoothAdapter?
++        get() = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
++
++    val availability: LightBleAvailability
++        get() {
++            val adapter = adapter
++            return when {
++                adapter == null ||
++                    !context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE) ->
++                    LightBleAvailability.Unsupported
++                missingPermissions().isNotEmpty() -> LightBleAvailability.PermissionMissing
++                !adapter.isEnabled -> LightBleAvailability.Disabled
++                else -> LightBleAvailability.Ready
++            }
++        }
++
++    /**
++     * Shows Android's runtime permission prompt for the missing Bluetooth
++     * permissions. Returns false if nothing is missing. The screen pauses while
++     * the prompt is up; read [availability] again in `willShow`.
++     */
++    fun requestPermissions(): Boolean {
++        val activity = context as? Activity ?: return false
++        val missing = missingPermissions()
++        if (missing.isEmpty()) return false
++        activity.requestPermissions(missing.toTypedArray(), REQUEST_CODE)
++        return true
++    }
++
++    private fun missingPermissions(): List<String> = PERMISSIONS.filter {
++        context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
++    }
++
++    /**
++     * Low Energy devices bonded to this phone. Android reconnects bonded
++     * devices by itself, and a connected device usually stops advertising, so a
++     * scan can miss a device listed here. Empty unless [availability] is Ready.
++     */
++    @SuppressLint("MissingPermission")
++    fun bondedDevices(): List<LightBleDevice> {
++        if (availability != LightBleAvailability.Ready) return emptyList()
++        return adapter?.bondedDevices.orEmpty()
++            .filter { it.type == BluetoothDevice.DEVICE_TYPE_LE || it.type == BluetoothDevice.DEVICE_TYPE_DUAL }
++            .map { LightBleDevice(it.address, it.name, rssi = null, advertisedServices = emptyList(), bonded = true) }
++    }
++
++    /**
++     * Scans until the flow is cancelled, emitting a device each time it is
++     * seen. With [services] the scan only finds devices advertising at least
++     * one of them. Throws [LightBleException] if the scan can't run.
++     */
++    @SuppressLint("MissingPermission")
++    fun scan(services: List<UUID> = emptyList()): Flow<LightBleDevice> = callbackFlow {
++        requireReady()
++        val scanner = adapter?.bluetoothLeScanner ?: throw LightBleException("Bluetooth is off")
++        val callback = object : ScanCallback() {
++            override fun onScanResult(callbackType: Int, result: ScanResult) {
++                trySend(
++                    LightBleDevice(
++                        address = result.device.address,
++                        name = result.scanRecord?.deviceName,
++                        rssi = result.rssi,
++                        advertisedServices = result.scanRecord?.serviceUuids.orEmpty().map { it.uuid },
++                        bonded = result.device.bondState == BluetoothDevice.BOND_BONDED,
++                    )
++                )
++            }
++
++            override fun onScanFailed(errorCode: Int) {
++                close(LightBleException("scan failed: ${scanFailureName(errorCode)}"))
++            }
++        }
++        val filters = services.map { ScanFilter.Builder().setServiceUuid(ParcelUuid(it)).build() }
++        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
++        scanner.startScan(filters, settings, callback)
++        awaitClose {
++            try {
++                scanner.stopScan(callback)
++            } catch (e: IllegalStateException) {
++                Log.w(TAG, "stopScan failed; Bluetooth was switched off", e)
++            }
++        }
++    }
++
++    /**
++     * Connects to the device at [address], from [scan] or [bondedDevices]. The
++     * caller must [LightBleConnection.close] the result. Throws
++     * [LightBleException] if the connection fails or takes longer than
++     * [timeoutMillis]. Cancelling the call drops the attempt.
++     */
++    suspend fun connect(address: String, timeoutMillis: Long = 30_000): LightBleConnection {
++        requireReady()
++        if (!BluetoothAdapter.checkBluetoothAddress(address)) throw LightBleException("bad address: $address")
++        val device = adapter?.getRemoteDevice(address) ?: throw LightBleException("Bluetooth is off")
++        return LightBleConnection.open(context.applicationContext, device, timeoutMillis)
++    }
++
++    private fun requireReady() {
++        when (availability) {
++            LightBleAvailability.Ready -> Unit
++            LightBleAvailability.Unsupported -> throw LightBleException("no Bluetooth LE on this device")
++            LightBleAvailability.PermissionMissing -> throw LightBleException("Bluetooth permission is missing")
++            LightBleAvailability.Disabled -> throw LightBleException("Bluetooth is off")
++        }
++    }
++
++    private companion object {
++        val PERMISSIONS = listOf(
++            Manifest.permission.BLUETOOTH_SCAN,
++            Manifest.permission.BLUETOOTH_CONNECT,
++        )
++        const val REQUEST_CODE = 10102
++        const val TAG = "LightBle"
++    }
++}
++
++internal fun scanFailureName(errorCode: Int): String = when (errorCode) {
++    ScanCallback.SCAN_FAILED_ALREADY_STARTED -> "already started"
++    ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED -> "app registration failed"
++    ScanCallback.SCAN_FAILED_INTERNAL_ERROR -> "internal error"
++    ScanCallback.SCAN_FAILED_FEATURE_UNSUPPORTED -> "feature unsupported"
++    ScanCallback.SCAN_FAILED_OUT_OF_HARDWARE_RESOURCES -> "out of hardware resources"
++    ScanCallback.SCAN_FAILED_SCANNING_TOO_FREQUENTLY -> "scanning too frequently"
++    else -> "code $errorCode"
++}
+diff --git a/sdk/client/src/main/kotlin/com/thelightphone/sdk/ble/LightBleConnection.kt b/sdk/client/src/main/kotlin/com/thelightphone/sdk/ble/LightBleConnection.kt
+new file mode 100644
+index 00000000..7d3417c0
+--- /dev/null
++++ b/sdk/client/src/main/kotlin/com/thelightphone/sdk/ble/LightBleConnection.kt
+@@ -0,0 +1,211 @@
++package com.thelightphone.sdk.ble
++
++import android.annotation.SuppressLint
++import android.bluetooth.BluetoothDevice
++import android.bluetooth.BluetoothGatt
++import android.bluetooth.BluetoothGattCallback
++import android.bluetooth.BluetoothGattCharacteristic
++import android.bluetooth.BluetoothGattDescriptor
++import android.bluetooth.BluetoothProfile
++import android.bluetooth.BluetoothStatusCodes
++import android.content.Context
++import android.util.Log
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.channels.BufferOverflow
++import kotlinx.coroutines.channels.Channel
++import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.receiveAsFlow
++import kotlinx.coroutines.withTimeoutOrNull
++import java.util.UUID
++import java.util.concurrent.atomic.AtomicBoolean
++
++data class LightBleService(val uuid: UUID, val characteristics: List<LightBleCharacteristic>)
++
++data class LightBleCharacteristic(
++    val uuid: UUID,
++    val canWrite: Boolean,
++    val canWriteWithoutResponse: Boolean,
++    /** Supports notifications or indications; see [LightBleConnection.subscribe]. */
++    val canSubscribe: Boolean,
++)
++
++/** A value the device sent for a subscribed characteristic. */
++class LightBleNotification(val service: UUID, val characteristic: UUID, val value: ByteArray)
++
++/**
++ * An open GATT connection from [LightBle.connect]. Operations run one at a time
++ * in call order, and throw [LightBleException] when they fail or the link drops.
++ */
++@SuppressLint("MissingPermission")
++class LightBleConnection private constructor() {
++
++    /** Also set from the callback, which can run before `connectGatt` returns. */
++    @Volatile
++    private lateinit var gatt: BluetoothGatt
++    private val connected = CompletableDeferred<Unit>()
++    private val operations = GattOperationQueue()
++    private val closed = AtomicBoolean(false)
++    private val incoming =
++        Channel<LightBleNotification>(NOTIFICATION_BUFFER, BufferOverflow.DROP_OLDEST)
++
++    /**
++     * Values from every subscribed characteristic, for one collector. Values
++     * that arrive before collection starts are buffered, keeping the newest 256.
++     * Completes on [close], and throws
++     * [LightBleException] if the link drops.
++     */
++    val notifications: Flow<LightBleNotification> = incoming.receiveAsFlow()
++
++    /** Reads the device's services. Call it once before [subscribe] or [write]. */
++    suspend fun discoverServices(): List<LightBleService> {
++        operations.run(DISCOVER, "service discovery", DISCOVERY_TIMEOUT_MILLIS) {
++            if (!gatt.discoverServices()) throw LightBleException("service discovery was refused")
++        }
++        return gatt.services.map { service ->
++            LightBleService(
++                uuid = service.uuid,
++                characteristics = service.characteristics.map {
++                    LightBleCharacteristic(
++                        uuid = it.uuid,
++                        canWrite = it.has(BluetoothGattCharacteristic.PROPERTY_WRITE),
++                        canWriteWithoutResponse = it.has(BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE),
++                        canSubscribe = it.has(BluetoothGattCharacteristic.PROPERTY_NOTIFY) ||
++                            it.has(BluetoothGattCharacteristic.PROPERTY_INDICATE),
++                    )
++                },
++            )
++        }
++    }
++
++    /**
++     * Turns on notifications for [characteristic], or indications if it only
++     * supports those. Returns once the device has confirmed. Values arrive in
++     * [notifications].
++     */
++    suspend fun subscribe(service: UUID, characteristic: UUID) {
++        val target = find(service, characteristic)
++        val descriptor = target.getDescriptor(CLIENT_CHARACTERISTIC_CONFIG_UUID)
++            ?: throw LightBleException("$characteristic has no notification descriptor")
++        val value = if (target.has(BluetoothGattCharacteristic.PROPERTY_NOTIFY)) {
++            BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
++        } else {
++            BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
++        }
++        operations.run(SUBSCRIBE to characteristic, "subscribing to $characteristic", OPERATION_TIMEOUT_MILLIS) {
++            if (!gatt.setCharacteristicNotification(target, true)) {
++                throw LightBleException("subscribing to $characteristic was refused")
++            }
++            requireStarted("subscribing to $characteristic", gatt.writeDescriptor(descriptor, value))
++        }
++    }
++
++    /**
++     * Writes [value] to [characteristic]. With [withResponse] it returns once
++     * the device has confirmed the write, and throws if the device rejects it,
++     * for example because the link isn't bonded. Without, it returns once
++     * Android has sent the value, and the device can drop it silently.
++     */
++    suspend fun write(service: UUID, characteristic: UUID, value: ByteArray, withResponse: Boolean = true) {
++        val target = find(service, characteristic)
++        val writeType = if (withResponse) {
++            BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
++        } else {
++            BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
++        }
++        operations.run(WRITE to characteristic, "writing $characteristic", OPERATION_TIMEOUT_MILLIS) {
++            requireStarted("writing $characteristic", gatt.writeCharacteristic(target, value, writeType))
++        }
++    }
++
++    /** Disconnects. Safe to call more than once. */
++    fun close() {
++        release(LightBleException("connection is closed"), cause = null)
++    }
++
++    private fun release(reason: LightBleException, cause: LightBleException?) {
++        if (!closed.compareAndSet(false, true)) return
++        operations.close(reason)
++        connected.completeExceptionally(reason)
++        incoming.close(cause)
++        try {
++            gatt.disconnect()
++            gatt.close()
++        } catch (e: SecurityException) {
++            Log.w(TAG, "closing the connection failed", e)
++        }
++    }
++
++    private fun find(service: UUID, characteristic: UUID): BluetoothGattCharacteristic =
++        gatt.getService(service)?.getCharacteristic(characteristic)
++            ?: throw LightBleException("device has no characteristic $characteristic in service $service")
++
++    private fun requireStarted(description: String, result: Int) {
++        if (result != BluetoothStatusCodes.SUCCESS) throw LightBleException("$description was refused: code $result")
++    }
++
++    private fun BluetoothGattCharacteristic.has(property: Int) = properties and property != 0
++
++    private val callback = object : BluetoothGattCallback() {
++        override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
++            this@LightBleConnection.gatt = gatt
++            if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
++                connected.complete(Unit)
++            } else if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
++                val reason = LightBleException("connection lost: status $status", status)
++                release(reason, cause = reason)
++            }
++        }
++
++        override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
++            operations.complete(DISCOVER, status)
++        }
++
++        override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
++            operations.complete(SUBSCRIBE to descriptor.characteristic.uuid, status)
++        }
++
++        override fun onCharacteristicWrite(
++            gatt: BluetoothGatt,
++            characteristic: BluetoothGattCharacteristic,
++            status: Int,
++        ) {
++            operations.complete(WRITE to characteristic.uuid, status)
++        }
++
++        override fun onCharacteristicChanged(
++            gatt: BluetoothGatt,
++            characteristic: BluetoothGattCharacteristic,
++            value: ByteArray,
++        ) {
++            incoming.trySend(LightBleNotification(characteristic.service.uuid, characteristic.uuid, value))
++        }
++    }
++
++    internal companion object {
++        private const val TAG = "LightBle"
++        private const val DISCOVER = "discover"
++        private const val SUBSCRIBE = "subscribe"
++        private const val WRITE = "write"
++        private const val NOTIFICATION_BUFFER = 256
++        private const val DISCOVERY_TIMEOUT_MILLIS = 15_000L
++        private const val OPERATION_TIMEOUT_MILLIS = 5_000L
++        private val CLIENT_CHARACTERISTIC_CONFIG_UUID: UUID =
++            UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
++
++        suspend fun open(context: Context, device: BluetoothDevice, timeoutMillis: Long): LightBleConnection {
++            val connection = LightBleConnection()
++            connection.gatt =
++                device.connectGatt(context, false, connection.callback, BluetoothDevice.TRANSPORT_LE)
++                    ?: throw LightBleException("connecting was refused")
++            var opened = false
++            try {
++                withTimeoutOrNull(timeoutMillis) { connection.connected.await() }
++                    ?: throw LightBleException("connecting timed out")
++                opened = true
++                return connection
++            } finally {
++                if (!opened) connection.close()
++            }
++        }
++    }
++}
+diff --git a/sdk/client/src/test/kotlin/com/thelightphone/sdk/ble/GattOperationQueueTest.kt b/sdk/client/src/test/kotlin/com/thelightphone/sdk/ble/GattOperationQueueTest.kt
+new file mode 100644
+index 00000000..135cc0bc
+--- /dev/null
++++ b/sdk/client/src/test/kotlin/com/thelightphone/sdk/ble/GattOperationQueueTest.kt
+@@ -0,0 +1,103 @@
++package com.thelightphone.sdk.ble
++
++import kotlinx.coroutines.CoroutineStart
++import kotlinx.coroutines.async
++import kotlinx.coroutines.cancelAndJoin
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.yield
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++class GattOperationQueueTest {
++
++    private val queue = GattOperationQueue()
++
++    @Test
++    fun `operation returns when its callback reports success`() = runBlocking {
++        queue.run("a", "write", TIMEOUT) { queue.complete("a", 0) }
++    }
++
++    @Test
++    fun `failure status is thrown with the status code`() = runBlocking {
++        val e = assertFailsWith<LightBleException> {
++            queue.run("a", "write", TIMEOUT) { queue.complete("a", 5) }
++        }
++        assertEquals(5, e.gattStatus)
++    }
++
++    @Test
++    fun `second operation starts only after the first completes`() = runBlocking {
++        val started = mutableListOf<String>()
++        val first = async(start = CoroutineStart.UNDISPATCHED) { queue.run("a", "a", TIMEOUT) { started += "a" } }
++        val second = async(start = CoroutineStart.UNDISPATCHED) { queue.run("b", "b", TIMEOUT) { started += "b" } }
++        yield()
++        assertEquals(listOf("a"), started)
++
++        queue.complete("a", 0)
++        first.await()
++        yield()
++        assertEquals(listOf("a", "b"), started)
++        queue.complete("b", 0)
++        second.await()
++    }
++
++    @Test
++    fun `callback for another key is ignored`() = runBlocking {
++        val operation = async(start = CoroutineStart.UNDISPATCHED) { queue.run("a", "a", TIMEOUT) {} }
++        queue.complete("b", 0)
++        yield()
++        assertFalse(operation.isCompleted)
++        queue.complete("a", 0)
++        operation.await()
++    }
++
++    @Test
++    fun `timeout frees the queue for the next operation`() = runBlocking {
++        val e = assertFailsWith<LightBleException> { queue.run("a", "write", 10) {} }
++        assertEquals("write timed out", e.message)
++        queue.run("b", "write", TIMEOUT) { queue.complete("b", 0) }
++    }
++
++    @Test
++    fun `refused start frees the queue for the next operation`() = runBlocking {
++        assertFailsWith<LightBleException> {
++            queue.run("a", "write", TIMEOUT) { throw LightBleException("refused") }
++        }
++        queue.run("b", "write", TIMEOUT) { queue.complete("b", 0) }
++    }
++
++    @Test
++    fun `close fails the running operation and later ones`() = runBlocking {
++        val running = async(start = CoroutineStart.UNDISPATCHED) {
++            assertFailsWith<LightBleException> { queue.run("a", "a", TIMEOUT) {} }
++        }
++        queue.close(LightBleException("connection lost: status 8", 8))
++        queue.close(LightBleException("second"))
++        assertEquals(8, running.await().gattStatus)
++
++        var started = false
++        val later = assertFailsWith<LightBleException> { queue.run("b", "b", TIMEOUT) { started = true } }
++        assertEquals("connection lost: status 8", later.message)
++        assertFalse(started)
++    }
++
++    @Test
++    fun `cancelling the caller waits for the started operation`() = runBlocking {
++        val caller = launch(start = CoroutineStart.UNDISPATCHED) { queue.run("a", "a", TIMEOUT) {} }
++        val cancelling = launch(start = CoroutineStart.UNDISPATCHED) { caller.cancelAndJoin() }
++        yield()
++        assertFalse(cancelling.isCompleted)
++        queue.complete("a", 0)
++        cancelling.join()
++        assertTrue(caller.isCancelled)
++        queue.run("b", "b", TIMEOUT) { queue.complete("b", 0) }
++    }
++
++    private companion object {
++        const val TIMEOUT = 5_000L
++    }
++}
