@@ -2,18 +2,21 @@ package com.wsturgiss.training.whoop
 
 import com.thelightphone.sdk.ble.LightBleAvailability
 import com.thelightphone.sdk.ble.LightBleException
+import com.wsturgiss.training.sessionHeartRateLine
 import com.wsturgiss.training.whoop.LiveHeartRateController.Companion as Status
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,10 +26,10 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 
-/** Runs the controller and [whoop4HeartRateStream] against a simulated strap. */
+/** Runs the controller and [heartRateStream] against a simulated strap. */
 class LiveHeartRateTest {
 
-    private val timing = Whoop4StreamTiming(
+    private val timing = HeartRateStreamTiming(
         rearm = 10.milliseconds, quiet = 60.milliseconds, commandGap = 1.milliseconds, limit = 1.minutes,
     )
 
@@ -67,34 +70,58 @@ class LiveHeartRateTest {
 
     private class FakeStraps(
         availability: LightBleAvailability = LightBleAvailability.Ready,
-        var strap: Whoop4Strap? = Whoop4Strap("00:11:22:33:44:55", "WHOOP TEST"),
-        val connections: ArrayDeque<FakeConnection> = ArrayDeque(),
-    ) : Whoop4Straps {
+        var whoops: List<HeartRateStrap> = listOf(WHOOP),
+        val connections: ArrayDeque<HeartRateConnection> = ArrayDeque(),
+    ) : HeartRateStraps {
         private val current = MutableStateFlow(availability)
         override var availability by current::value
         override fun observeAvailability() = current
         /** How many collectors follow Bluetooth being switched on or off. */
         val watchers get() = current.subscriptionCount
-        var connectCalls = 0
+        /** What a scan finds. */
+        val advertising = MutableSharedFlow<HeartRateStrap>(replay = 8)
+        val scanners get() = advertising.subscriptionCount
+        val connectedTo = mutableListOf<HeartRateStrap>()
+        val connectCalls get() = connectedTo.size
         var permissionRequests = 0
         override fun requestPermissions() {
             permissionRequests++
         }
 
-        override fun bondedStrap() = strap.takeIf { availability == LightBleAvailability.Ready }
-        override suspend fun connect(strap: Whoop4Strap): Whoop4Connection {
-            connectCalls++
+        override fun bondedWhoops() = whoops.takeIf { availability == LightBleAvailability.Ready }.orEmpty()
+        override fun scan() = advertising
+        override suspend fun connect(strap: HeartRateStrap): HeartRateConnection {
+            connectedTo += strap
             return connections.removeFirstOrNull() ?: throw LightBleException("connecting timed out")
+        }
+    }
+
+    private class FakeRemembered(var strap: HeartRateStrap?) : RememberedStrap {
+        override suspend fun load() = strap
+        override suspend fun save(strap: HeartRateStrap) {
+            this.strap = strap
+        }
+    }
+
+    private class FakeStandardConnection : StandardHeartRateConnection {
+        val incoming = Channel<ByteArray>(Channel.UNLIMITED)
+        var closed = false
+        override val measurements = incoming.receiveAsFlow()
+        override suspend fun subscribe() = Unit
+        override fun close() {
+            closed = true
         }
     }
 
     private fun controllerTest(
         straps: FakeStraps,
-        timing: Whoop4StreamTiming = this.timing,
+        timing: HeartRateStreamTiming = this.timing,
+        remembered: FakeRemembered = FakeRemembered(WHOOP),
         body: suspend CoroutineScope.(LiveHeartRateController) -> Unit,
     ) = runBlocking {
         val sessions = Job(coroutineContext.job)
-        val controller = LiveHeartRateController(CoroutineScope(coroutineContext + sessions), straps, timing)
+        val controller = LiveHeartRateController(CoroutineScope(coroutineContext + sessions), straps, remembered, timing)
+        yield()
         controller.onShow()
         withTimeout(5_000) { body(controller) }
         sessions.cancelAndJoin()
@@ -193,7 +220,7 @@ class LiveHeartRateTest {
     fun `Bluetooth switched on while the screen is open offers Connect without connecting`() {
         val straps = FakeStraps(LightBleAvailability.Disabled, connections = ArrayDeque(listOf(FakeConnection(72))))
         controllerTest(straps) { controller ->
-            assertEquals(LiveHeartRateState(status = Status.STATUS_BLUETOOTH_OFF), controller.state.value)
+            assertEquals(LiveHeartRateState("WHOOP TEST", status = Status.STATUS_BLUETOOTH_OFF), controller.state.value)
             straps.watchers.first { it == 1 }
             straps.availability = LightBleAvailability.Ready
             assertEquals(LiveHeartRateAction.CONNECT, controller.awaitStatus(Status.STATUS_IDLE).action)
@@ -206,7 +233,7 @@ class LiveHeartRateTest {
     }
 
     @Test
-    fun `Bluetooth switched off while live clears bpm and closes, then back on can reconnect`() {
+    fun `Bluetooth switched off while live clears bpm and closes, then back on reconnects`() {
         val first = FakeConnection(bpm = 72)
         val second = FakeConnection(bpm = 90)
         val straps = FakeStraps(connections = ArrayDeque(listOf(first, second)))
@@ -216,19 +243,16 @@ class LiveHeartRateTest {
 
             straps.switchOff(first)
             assertEquals(
-                LiveHeartRateState(status = Status.STATUS_BLUETOOTH_OFF),
+                LiveHeartRateState("WHOOP TEST", status = Status.STATUS_BLUETOOTH_OFF, isOn = true),
                 controller.state.first { it.action != LiveHeartRateAction.DISCONNECT },
             )
             while (!first.closed) delay(5)
             delay(50)
-            assertEquals(LiveHeartRateState(status = Status.STATUS_BLUETOOTH_OFF), controller.state.value)
+            assertEquals(LiveHeartRateState("WHOOP TEST", status = Status.STATUS_BLUETOOTH_OFF, isOn = true), controller.state.value)
             assertEquals(1, straps.connectCalls)
 
             straps.availability = LightBleAvailability.Ready
-            assertEquals(LiveHeartRateAction.CONNECT, controller.awaitStatus(Status.STATUS_IDLE).action)
-            delay(50)
-            assertEquals(1, straps.connectCalls)
-            controller.connect()
+            controller.awaitStatus(Status.STATUS_RECONNECTING)
             assertEquals(90, controller.awaitStatus(Status.STATUS_LIVE).bpm)
         }
     }
@@ -262,23 +286,205 @@ class LiveHeartRateTest {
     }
 
     @Test
-    fun `hiding the screen closes the session and stops following Bluetooth until it is shown again`() {
-        val connection = FakeConnection(bpm = 72)
-        val straps = FakeStraps(connections = ArrayDeque(listOf(connection)))
+    fun `hiding closes the session, and showing again reconnects to the same strap`() {
+        val first = FakeConnection(bpm = 72)
+        val second = FakeConnection(bpm = 90)
+        val straps = FakeStraps(connections = ArrayDeque(listOf(first, second)))
         controllerTest(straps) { controller ->
             controller.connect()
             controller.awaitStatus(Status.STATUS_LIVE)
             controller.onHide()
-            assertNull(controller.state.value.bpm)
+            assertEquals(
+                LiveHeartRateState("WHOOP TEST", null, Status.STATUS_RECONNECTING, LiveHeartRateAction.DISCONNECT, isOn = true),
+                controller.state.value,
+            )
             straps.watchers.first { it == 0 }
-            while (!connection.closed) delay(5)
+            while (!first.closed) delay(5)
+            delay(50)
+            assertEquals(1, straps.connectCalls)
 
+            controller.onShow()
+            assertEquals(Status.STATUS_RECONNECTING, controller.state.value.status)
+            assertEquals(90, controller.state.first { it.bpm != null }.bpm)
+            assertEquals(listOf(WHOOP, WHOOP), straps.connectedTo)
+        }
+    }
+
+    @Test
+    fun `hiding and showing quickly never holds two connections`() {
+        val connections = List(3) { FakeConnection(bpm = 70 + it) }
+        val straps = FakeStraps(connections = ArrayDeque(connections))
+        controllerTest(straps) { controller ->
+            controller.connect()
+            controller.awaitStatus(Status.STATUS_LIVE)
+            repeat(3) {
+                controller.onHide()
+                controller.onShow()
+            }
+            assertEquals(71, controller.state.first { it.bpm != null }.bpm)
+            assertTrue(connections[0].closed)
+            assertEquals(2, straps.connectCalls)
+        }
+    }
+
+    @Test
+    fun `Bluetooth switched off while hidden shows as off, then reconnects once it is on`() {
+        val connection = FakeConnection(bpm = 72)
+        val straps = FakeStraps(connections = ArrayDeque(listOf(connection, FakeConnection(90))))
+        controllerTest(straps) { controller ->
+            controller.connect()
+            controller.awaitStatus(Status.STATUS_LIVE)
+            controller.onHide()
             straps.availability = LightBleAvailability.Disabled
             controller.onShow()
             assertEquals(Status.STATUS_BLUETOOTH_OFF, controller.state.value.status)
-            controller.onShow()
             straps.watchers.first { it == 1 }
+            straps.availability = LightBleAvailability.Ready
+            assertEquals(90, controller.awaitStatus(Status.STATUS_LIVE).bpm)
         }
+    }
+
+    @Test
+    fun `turned off stays off after hiding and showing`() {
+        val straps = FakeStraps(connections = ArrayDeque(listOf(FakeConnection(72), FakeConnection(90))))
+        controllerTest(straps) { controller ->
+            controller.connect()
+            controller.awaitStatus(Status.STATUS_LIVE)
+            controller.disconnect()
+            controller.onHide()
+            controller.onShow()
+            delay(50)
+            assertEquals(Status.STATUS_IDLE, controller.state.value.status)
+            assertEquals(1, straps.connectCalls)
+        }
+    }
+
+    @Test
+    fun `a failed connection is tried again when shown, not before`() {
+        val straps = FakeStraps()
+        controllerTest(straps) { controller ->
+            controller.connect()
+            val failed = controller.awaitStatus("Connection failed: connecting timed out")
+            assertTrue(failed.isOn)
+            delay(50)
+            assertEquals(1, straps.connectCalls)
+            straps.connections += FakeConnection(72)
+            controller.onHide()
+            controller.onShow()
+            assertEquals(72, controller.awaitStatus(Status.STATUS_LIVE).bpm)
+        }
+    }
+
+    @Test
+    fun `first use asks which strap even with one paired, then remembers it`() {
+        val straps = FakeStraps(connections = ArrayDeque(listOf(FakeConnection(72))))
+        val remembered = FakeRemembered(null)
+        controllerTest(straps, remembered = remembered) { controller ->
+            controller.connect()
+            assertEquals(listOf(WHOOP), controller.state.first { it.choices != null }.choices)
+            assertEquals(0, straps.connectCalls)
+            controller.choose(WHOOP)
+            assertNull(controller.state.value.choices)
+            assertEquals(72, controller.awaitStatus(Status.STATUS_LIVE).bpm)
+            assertEquals(WHOOP, remembered.strap)
+        }
+    }
+
+    @Test
+    fun `remembered strap is used when several are paired, and asked for again once unpaired`() {
+        val other = HeartRateStrap("AA:AA:AA:AA:AA:AA", "WHOOP OTHER")
+        val straps = FakeStraps(whoops = listOf(other, WHOOP), connections = ArrayDeque(listOf(FakeConnection(72))))
+        controllerTest(straps) { controller ->
+            controller.connect()
+            controller.awaitStatus(Status.STATUS_LIVE)
+            assertEquals(listOf(WHOOP), straps.connectedTo)
+            controller.disconnect()
+            straps.whoops = listOf(other)
+            controller.connect()
+            assertEquals(listOf(other), controller.state.first { it.choices != null }.choices)
+        }
+    }
+
+    @Test
+    fun `scan adds straps once, and stops while hidden and after leaving the choice`() {
+        val straps = FakeStraps(whoops = emptyList())
+        controllerTest(straps, remembered = FakeRemembered(null)) { controller ->
+            controller.connect()
+            straps.advertising.emit(CHEST_STRAP)
+            straps.advertising.emit(CHEST_STRAP)
+            assertEquals(listOf(CHEST_STRAP), controller.state.first { it.choices?.isNotEmpty() == true }.choices)
+
+            controller.onHide()
+            straps.scanners.first { it == 0 }
+            controller.onShow()
+            straps.scanners.first { it == 1 }
+            controller.disconnect()
+            straps.scanners.first { it == 0 }
+            assertFalse(controller.state.value.isOn)
+            assertNull(controller.state.value.choices)
+        }
+    }
+
+    @Test
+    fun `changing strap keeps asking after hiding, and cancelling keeps the remembered one`() {
+        val straps = FakeStraps(connections = ArrayDeque(listOf(FakeConnection(72))))
+        val remembered = FakeRemembered(WHOOP)
+        controllerTest(straps, remembered = remembered) { controller ->
+            controller.changeStrap()
+            controller.state.first { it.choices != null }
+            controller.onHide()
+            controller.onShow()
+            controller.state.first { it.choices != null }
+            assertEquals(0, straps.connectCalls)
+            controller.disconnect()
+            assertEquals(WHOOP, remembered.strap)
+            controller.connect()
+            controller.awaitStatus(Status.STATUS_LIVE)
+        }
+    }
+
+    @Test
+    fun `standard strap streams bpm, clears it when readings stop, and closes`() {
+        val connection = FakeStandardConnection()
+        val straps = FakeStraps(whoops = emptyList(), connections = ArrayDeque(listOf(connection)))
+        controllerTest(straps, remembered = FakeRemembered(CHEST_STRAP)) { controller ->
+            controller.connect()
+            controller.awaitStatus(Status.STATUS_WAITING)
+            connection.incoming.send(byteArrayOf(0, 120))
+            assertEquals(120, controller.awaitStatus(Status.STATUS_LIVE).bpm)
+            assertNull(controller.awaitStatus(Status.STATUS_WAITING).bpm)
+            connection.incoming.close(LightBleException("connection lost: status 8", 8))
+            controller.awaitStatus(Status.STATUS_LINK_LOST)
+        }
+        assertTrue(connection.closed)
+    }
+
+    @Test
+    fun `standard heart rate measurement formats`() {
+        assertEquals(200, StandardHeartRate.bpm(byteArrayOf(0x10, 200.toByte(), 1, 2)))
+        assertEquals(300, StandardHeartRate.bpm(byteArrayOf(0x01, 0x2C, 0x01)))
+        assertNull(StandardHeartRate.bpm(byteArrayOf(0, 0)))
+        assertNull(StandardHeartRate.bpm(byteArrayOf(1, 60)))
+        assertNull(StandardHeartRate.bpm(byteArrayOf()))
+    }
+
+    @Test
+    fun `session row shows bpm, progress, and how to retry`() {
+        assertNull(sessionHeartRateLine(LiveHeartRateState(status = Status.STATUS_IDLE, action = LiveHeartRateAction.CONNECT)))
+        assertEquals("72 bpm", sessionHeartRateLine(LiveHeartRateState(bpm = 72, status = Status.STATUS_LIVE, isOn = true)))
+        assertEquals(
+            Status.STATUS_RECONNECTING,
+            sessionHeartRateLine(
+                LiveHeartRateState(status = Status.STATUS_RECONNECTING, action = LiveHeartRateAction.DISCONNECT, isOn = true),
+            ),
+        )
+        assertEquals(
+            "${Status.STATUS_LINK_LOST} Tap to reconnect.",
+            sessionHeartRateLine(
+                LiveHeartRateState(status = Status.STATUS_LINK_LOST, action = LiveHeartRateAction.CONNECT, isOn = true),
+            ),
+        )
+        assertEquals(Status.STATUS_TIME_LIMIT, sessionHeartRateLine(LiveHeartRateState(status = Status.STATUS_TIME_LIMIT)))
     }
 
     @Test
@@ -312,15 +518,12 @@ class LiveHeartRateTest {
     }
 
     @Test
-    fun `no paired strap, Bluetooth off and no Bluetooth offer no action`() {
-        controllerTest(FakeStraps(strap = null)) { controller ->
-            assertEquals(LiveHeartRateState(status = Status.STATUS_NOT_PAIRED), controller.state.value)
-        }
+    fun `Bluetooth off and no Bluetooth offer no action`() {
         controllerTest(FakeStraps(LightBleAvailability.Disabled)) { controller ->
-            assertEquals(LiveHeartRateState(status = Status.STATUS_BLUETOOTH_OFF), controller.state.value)
+            assertEquals(LiveHeartRateState("WHOOP TEST", status = Status.STATUS_BLUETOOTH_OFF), controller.state.value)
         }
         controllerTest(FakeStraps(LightBleAvailability.Unsupported)) { controller ->
-            assertEquals(LiveHeartRateState(status = Status.STATUS_UNSUPPORTED), controller.state.value)
+            assertEquals(LiveHeartRateState("WHOOP TEST", status = Status.STATUS_UNSUPPORTED), controller.state.value)
         }
     }
 
@@ -331,11 +534,12 @@ class LiveHeartRateTest {
             assertEquals(Status.STATUS_PERMISSION_NEEDED, controller.state.value.status)
             controller.connect()
             assertEquals(1, straps.permissionRequests)
-            controller.disconnect()   // the prompt pauses the app
+            controller.onHide()   // the prompt pauses the app
             controller.onShow()
             assertEquals(Status.STATUS_PERMISSION_DENIED, controller.state.value.status)
 
             controller.connect()
+            controller.onHide()
             straps.availability = LightBleAvailability.Ready
             controller.onShow()
             assertEquals(72, controller.awaitStatus(Status.STATUS_LIVE).bpm)
@@ -346,5 +550,10 @@ class LiveHeartRateTest {
     fun `strap is picked by name`() {
         assertTrue(isWhoopName("WHOOP 4C0667867"))
         assertFalse(isWhoopName("Headphones"))
+    }
+
+    private companion object {
+        val WHOOP = HeartRateStrap("00:11:22:33:44:55", "WHOOP TEST")
+        val CHEST_STRAP = HeartRateStrap("66:77:88:99:AA:BB", "Chest strap")
     }
 }

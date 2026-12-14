@@ -28,26 +28,28 @@ import com.thelightphone.sdk.ui.LightThemeController
 import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
-import com.wsturgiss.training.whoop.LightBleWhoop4Straps
+import com.wsturgiss.training.whoop.DataStoreRememberedStrap
+import com.wsturgiss.training.whoop.HeartRateStraps
+import com.wsturgiss.training.whoop.LightBleHeartRateStraps
 import com.wsturgiss.training.whoop.LiveHeartRateAction
 import com.wsturgiss.training.whoop.LiveHeartRateController
 import com.wsturgiss.training.whoop.LiveHeartRateState
-import com.wsturgiss.training.whoop.Whoop4Straps
+import com.wsturgiss.training.whoop.RememberedStrap
+import kotlinx.coroutines.launch
 
-/** Holds the strap only while its screen is in front; clearing the ViewModel also ends the session. */
-class LiveHeartRateViewModel(straps: Whoop4Straps) : LightViewModel<Unit>() {
-    private val controller = LiveHeartRateController(viewModelScope, straps)
-    val state = controller.state
+/** Holds the strap only while the app is in front; clearing the ViewModel also ends the session. */
+class LiveHeartRateViewModel(straps: HeartRateStraps, rememberedStrap: RememberedStrap) : LightViewModel<Unit>() {
+    val controller = LiveHeartRateController(viewModelScope, straps, rememberedStrap)
 
-    fun connect() = controller.connect()
-    fun disconnect() = controller.disconnect()
+    init {
+        viewModelScope.launch { controller.follow(AppForeground.isForeground) }
+    }
 
-    override fun onScreenShow(screen: SimpleLightScreen<Unit>) = controller.onShow()
-    override fun onScreenHide(screen: SimpleLightScreen<Unit>) = controller.onHide()
-    override fun onAppPause() = controller.onHide()
+    override fun onScreenShow(screen: SimpleLightScreen<Unit>) = AppForeground.onScreenShow()
+    override fun onAppPause() = AppForeground.onAppPause()
 }
 
-/** Live heart rate from the WHOOP 4.0 strap paired with this phone. */
+/** Live heart rate from the user's strap. */
 class LiveHeartRateScreen(
     sealedActivity: SealedLightActivity,
 ) : LightScreen<Unit, LiveHeartRateViewModel>(sealedActivity) {
@@ -55,19 +57,26 @@ class LiveHeartRateScreen(
     override val viewModelClass: Class<LiveHeartRateViewModel>
         get() = LiveHeartRateViewModel::class.java
 
-    override fun createViewModel() = LiveHeartRateViewModel(LightBleWhoop4Straps(lightContext.ble))
+    override fun createViewModel() = LiveHeartRateViewModel(
+        LightBleHeartRateStraps(lightContext.ble),
+        DataStoreRememberedStrap(lightContext.dataStore),
+    )
 
     @Composable
     override fun Content() {
         val themeColors by LightThemeController.colors.collectAsState()
-        val state by viewModel.state.collectAsState()
+        val controller = viewModel.controller
+        val state by controller.state.collectAsState()
+
+        OpenStrapPickerEffect(state, controller)
 
         LightTheme(colors = themeColors) {
             LiveHeartRateContent(
                 state = state,
                 onBack = { goBack(null) },
-                onConnect = viewModel::connect,
-                onDisconnect = viewModel::disconnect,
+                onConnect = controller::connect,
+                onDisconnect = controller::disconnect,
+                onChangeStrap = controller::changeStrap,
             )
         }
     }
@@ -79,6 +88,7 @@ private fun LiveHeartRateContent(
     onBack: () -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
+    onChangeStrap: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -122,6 +132,8 @@ private fun LiveHeartRateContent(
 
         LightBottomBar(
             items = listOfNotNull(
+                LightBarButton.Text(text = "CHANGE", onClick = onChangeStrap)
+                    .takeIf { state.action == LiveHeartRateAction.CONNECT && state.strapName != null },
                 when (state.action) {
                     LiveHeartRateAction.CONNECT -> LightBarButton.Text(text = "CONNECT", onClick = onConnect)
                     LiveHeartRateAction.DISCONNECT -> LightBarButton.Text(text = "DISCONNECT", onClick = onDisconnect)

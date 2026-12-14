@@ -171,9 +171,16 @@ class CardioLogScreen(
         durationState = durationState.syncFromWallClock(SystemClock.elapsedRealtime())
     }
 
+    private val heartRate = SessionHeartRate(lightContext)
+
     override fun willShow() {
+        AppForeground.onScreenShow()
         syncDurationFromWallClock()
     }
+
+    override fun onAppPause() = AppForeground.onAppPause()
+
+    override fun onScreenDestroy() = heartRate.close()
 
     private fun openDurationPicker() {
         durationState = durationState.openPicker(SystemClock.elapsedRealtime())
@@ -314,6 +321,7 @@ class CardioLogScreen(
         LightTheme(colors = themeColors) {
             LogResultsContent(
                 exerciseName = exercise.name,
+                heartRateRow = { SessionHeartRateRow(heartRate, horizontalPadding = 32.dp) },
                 trackedFields = exercise.trackedFields,
                 durationSeconds = durationState.durationSeconds,
                 distanceTenths = distanceTenths,
@@ -349,6 +357,7 @@ private suspend fun loadCardioExercises(repository: TrainingRepository): List<Ex
 @Composable
 private fun LogResultsContent(
     exerciseName: String,
+    heartRateRow: @Composable () -> Unit,
     trackedFields: Set<TrackedField>,
     durationSeconds: Int?,
     distanceTenths: Int?,
@@ -375,6 +384,8 @@ private fun LogResultsContent(
             ),
             center = LightTopBarCenter.Text(exerciseName),
         )
+
+        heartRateRow()
 
         Column(
             modifier = Modifier

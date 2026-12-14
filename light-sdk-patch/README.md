@@ -23,4 +23,4 @@ the `bluetooth-le` capability.
 Builds with the patch can only be sideloaded. Light's builder uses the released SDK.
 
 When light-sdk ships Bluetooth LE, delete this directory and `scripts/sdk-patches.sh`, and
-move `LightBleWhoop4Straps` in `tool/` to the released API.
+move `LightBleHeartRateStraps` in `tool/` to the released API.

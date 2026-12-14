@@ -2,11 +2,15 @@ package com.wsturgiss.training.whoop
 
 import com.thelightphone.sdk.ble.LightBleException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -17,8 +21,21 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
-/** An open connection to a WHOOP 4.0 strap. Failures are thrown as [LightBleException]. */
-interface Whoop4Connection {
+/** An open connection to a heart rate strap. Failures are thrown as [LightBleException]. */
+sealed interface HeartRateConnection {
+    fun close()
+}
+
+/** A strap with the standard Heart Rate service. It sends readings once subscribed, without commands. */
+interface StandardHeartRateConnection : HeartRateConnection {
+    /** [StandardHeartRate.MEASUREMENT_UUID] values. Throws if the link drops. */
+    val measurements: Flow<ByteArray>
+
+    suspend fun subscribe()
+}
+
+/** A WHOOP 4.0 strap. */
+interface Whoop4Connection : HeartRateConnection {
     /** Notifications from the [Whoop4Protocol.NOTIFY_UUIDS] characteristics. Throws if the link drops. */
     val notifications: Flow<Whoop4Notification>
 
@@ -27,26 +44,27 @@ interface Whoop4Connection {
 
     /** Writes [frame] to the command characteristic and waits for the strap to confirm. */
     suspend fun writeCommand(frame: ByteArray)
-
-    fun close()
 }
 
 class Whoop4Notification(val characteristic: UUID, val value: ByteArray)
 
-sealed interface Whoop4HeartRateEvent {
-    data object Connecting : Whoop4HeartRateEvent
+sealed interface HeartRateEvent {
+    data object Connecting : HeartRateEvent
 
-    /** Connected, but no heart rate for [Whoop4StreamTiming.quiet] or since connecting. */
-    data object Waiting : Whoop4HeartRateEvent
+    /** Connected, but no heart rate for [HeartRateStreamTiming.quiet] or since connecting. */
+    data object Waiting : HeartRateEvent
 
-    data class HeartRate(val bpm: Int) : Whoop4HeartRateEvent
+    data class HeartRate(val bpm: Int) : HeartRateEvent
 }
 
-/** Intervals from whoop-poc's `whoop_live.py`. [commandGap] is from the STU-99 proof of concept. */
-data class Whoop4StreamTiming(
+/**
+ * [rearm] and [commandGap] only apply to a WHOOP. The intervals are from whoop-poc's
+ * `whoop_live.py`, except [commandGap], which is from the STU-99 proof of concept.
+ */
+data class HeartRateStreamTiming(
     /** TOGGLE_REALTIME_HR is re-sent this often, because the strap stops streaming after a short burst. */
     val rearm: Duration = 3.seconds,
-    /** After this long without heart rate, SEND_R10_R11_REALTIME is sent as well. */
+    /** After this long without heart rate the bpm is cleared, and a WHOOP is sent SEND_R10_R11_REALTIME as well. */
     val quiet: Duration = 8.seconds,
     val commandGap: Duration = 250.milliseconds,
     /** The stream stops after this long, to save strap battery. */
@@ -54,17 +72,49 @@ data class Whoop4StreamTiming(
 )
 
 /**
- * Connects to a bonded WHOOP 4.0 strap and streams its heart rate. The flow
- * completes at [Whoop4StreamTiming.limit] and throws [LightBleException] if
- * the connection fails. However it ends, it turns the strap's stream off and
- * closes the connection.
+ * Connects to a strap and streams its heart rate. The flow completes at
+ * [HeartRateStreamTiming.limit] and throws [LightBleException] if the
+ * connection fails. However it ends, it turns a WHOOP's stream off and closes
+ * the connection.
  */
-fun whoop4HeartRateStream(
-    timing: Whoop4StreamTiming = Whoop4StreamTiming(),
-    connect: suspend () -> Whoop4Connection,
-): Flow<Whoop4HeartRateEvent> = channelFlow {
-    send(Whoop4HeartRateEvent.Connecting)
-    val connection = connect()
+fun heartRateStream(
+    timing: HeartRateStreamTiming = HeartRateStreamTiming(),
+    connect: suspend () -> HeartRateConnection,
+): Flow<HeartRateEvent> = channelFlow {
+    send(HeartRateEvent.Connecting)
+    when (val connection = connect()) {
+        is Whoop4Connection -> streamWhoop4(connection, timing)
+        is StandardHeartRateConnection -> streamStandard(connection, timing)
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+private suspend fun ProducerScope<HeartRateEvent>.streamStandard(
+    connection: StandardHeartRateConnection,
+    timing: HeartRateStreamTiming,
+) {
+    try {
+        withTimeoutOrNull(timing.limit) {
+            connection.subscribe()
+            send(HeartRateEvent.Waiting)
+            connection.measurements
+                .mapNotNull(StandardHeartRate::bpm)
+                .transformLatest { bpm ->
+                    emit(HeartRateEvent.HeartRate(bpm))
+                    delay(timing.quiet)
+                    emit(HeartRateEvent.Waiting)
+                }
+                .collect { send(it) }
+        }
+    } finally {
+        connection.close()
+    }
+}
+
+private suspend fun ProducerScope<HeartRateEvent>.streamWhoop4(
+    connection: Whoop4Connection,
+    timing: HeartRateStreamTiming,
+) {
     val commands = CommandSender(connection, timing.commandGap)
     try {
         withTimeoutOrNull(timing.limit) {
@@ -78,20 +128,20 @@ fun whoop4HeartRateStream(
                         frames.mapNotNull(Whoop4Protocol::realtimeHeartRate).forEach { bpm ->
                             lastHeartRate = TimeSource.Monotonic.markNow()
                             waiting = false
-                            send(Whoop4HeartRateEvent.HeartRate(bpm))
+                            send(HeartRateEvent.HeartRate(bpm))
                         }
                     }
                 }
 
                 Whoop4Protocol.NOTIFY_UUIDS.forEach { connection.subscribe(it) }
-                send(Whoop4HeartRateEvent.Waiting)
+                send(HeartRateEvent.Waiting)
                 lastHeartRate = TimeSource.Monotonic.markNow()
                 while (true) {
                     if (lastHeartRate.elapsedNow() > timing.quiet) {
                         commands.useR10R11 = true
                         if (!waiting) {
                             waiting = true
-                            send(Whoop4HeartRateEvent.Waiting)
+                            send(HeartRateEvent.Waiting)
                         }
                     }
                     commands.turnOn()
