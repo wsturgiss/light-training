@@ -19,7 +19,7 @@ data class SessionDetailUiState(
     val exerciseLibrary: List<Exercise> = emptyList(),
     val muscleGroups: List<MuscleGroup> = emptyList(),
     val draftReps: Int = DEFAULT_REPS,
-    val draftWeightKg: Double? = null,
+    val draftWeight: InitialWeight = InitialWeight.Unset,
     // See AddSetContent's sessionKey.
     val addSetSession: Long = 0L,
     val scrollToLatestExercise: Boolean = false,

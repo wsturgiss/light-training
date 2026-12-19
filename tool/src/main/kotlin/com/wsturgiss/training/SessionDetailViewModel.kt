@@ -82,11 +82,11 @@ class SessionDetailViewModel(
         val lastSet = sets.lastOrNull { it.status == SetStatus.LOGGED }
             ?: sets.lastOrNull().takeUnless { session?.isCompleted == true }
         val prefillReps = lastSet?.reps ?: DEFAULT_REPS
-        val prefillWeightKg = normalizeWeightKg(lastSet?.weightKg)
+        val prefillWeight = InitialWeight.fromSet(lastSet)
         _uiState.update {
             it.copy(
                 draftReps = prefillReps,
-                draftWeightKg = prefillWeightKg,
+                draftWeight = prefillWeight,
                 addSetSession = it.addSetSession + 1,
             )
         }
@@ -98,7 +98,7 @@ class SessionDetailViewModel(
         _uiState.update {
             it.copy(
                 draftReps = set.reps,
-                draftWeightKg = normalizeWeightKg(set.weightKg),
+                draftWeight = InitialWeight.fromSet(set),
                 addSetSession = it.addSetSession + 1,
             )
         }

@@ -65,7 +65,7 @@ class SessionDetailScreen(
                         title = state.session?.exercises?.getOrNull(exerciseIndex)?.name ?: "Add set",
                         weightUnit = state.weightUnit,
                         initialReps = state.draftReps,
-                        initialWeightKg = state.draftWeightKg,
+                        initialWeight = state.draftWeight,
                         onConfirm = { reps, weightKg ->
                             viewModel.submitSet(exerciseIndex, editingSetIndex, reps, weightKg)
                             addSetScreen.goBack(Unit)
