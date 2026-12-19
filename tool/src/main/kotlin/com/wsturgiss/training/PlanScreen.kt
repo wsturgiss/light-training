@@ -392,7 +392,11 @@ private fun PlanOverviewContent(
         Column(modifier = Modifier.weight(1f)) {
             if (summary == null) {
                 if (!state.loading) {
-                    Column(modifier = Modifier.fillMaxSize().padding(32.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = UiConstants.screenHorizontalMargin(), vertical = 24.dp),
+                    ) {
                         LightText(text = "No weekly plan yet", variant = LightTextVariant.Copy, lighten = true)
                         LightText(
                             text = "Tap the pencil below to set a rotation and a weekly target.",
@@ -406,39 +410,53 @@ private fun PlanOverviewContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.SpacedScrollPadding),
+                        .padding(UiConstants.scrollViewPadding()),
                 ) {
                     LightText(text = "Next", variant = LightTextVariant.Detail, lighten = true)
                     LightText(
                         text = summary.nextSlot.name,
                         variant = LightTextVariant.Copy,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    LightText(
+                        text = summary.nextSlot.kind.displayName,
+                        variant = LightTextVariant.Detail,
+                        lighten = true,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 16.dp),
                     )
                     LightText(text = "This week", variant = LightTextVariant.Detail, lighten = true)
                     LightText(
                         text = "${summary.thisWeek.sessions} of ${summary.plan.sessionsPerWeek}",
                         variant = LightTextVariant.Copy,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 24.dp),
+                        modifier = Modifier.padding(top = 4.dp),
                     )
-                    LightText(
-                        text = "Last ${PlanProgress.HISTORY_WEEKS} weeks",
-                        variant = LightTextVariant.Detail,
-                        lighten = true,
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    )
-                    summary.recentWeeks.forEachIndexed { index, week ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp),
-                        ) {
-                            val label = if (index == 0) "This week" else "Week of ${week.weekStart.format(weekFormatter)}"
-                            LightText(text = label, variant = LightTextVariant.Copy, modifier = Modifier.weight(1f))
-                            LightText(
-                                text = "${week.sessions}/${summary.plan.sessionsPerWeek}",
-                                variant = LightTextVariant.Copy,
-                                lighten = week.sessions < summary.plan.sessionsPerWeek,
-                            )
+                    val previousWeeks = summary.recentWeeks.drop(1)
+                    if (previousWeeks.isNotEmpty()) {
+                        LightDivider(modifier = Modifier.padding(vertical = 16.dp))
+                        LightText(
+                            text = "Previous ${previousWeeks.size} weeks",
+                            variant = LightTextVariant.Detail,
+                            lighten = true,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                        previousWeeks.forEach { week ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                LightText(
+                                    text = "Week of ${week.weekStart.format(weekFormatter)}",
+                                    variant = LightTextVariant.Copy,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                LightText(
+                                    text = "${week.sessions}/${summary.plan.sessionsPerWeek}",
+                                    variant = LightTextVariant.Copy,
+                                    lighten = week.sessions < summary.plan.sessionsPerWeek,
+                                )
+                            }
                         }
                     }
                 }
@@ -467,7 +485,7 @@ private fun PlanEditContent(
     onAddSlot: () -> Unit,
 ) {
     val plan = summary.plan
-    val reorderSlotSize = REORDER_ICON_SIZE_UNITS.gridUnitsAsDp()
+    val reorderTargetSize = REORDER_ICON_SIZE_UNITS.gridUnitsAsDp() + 16.dp
     Column(modifier = Modifier.fillMaxSize()) {
         LightTopBar(
             leftButton = LightBarButton.LightIcon(
@@ -482,7 +500,7 @@ private fun PlanEditContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(UiConstants.SpacedScrollPadding),
+                .padding(UiConstants.scrollViewPadding()),
         ) {
             LightEditableRow(
                 superscript = "Sessions per week",
@@ -490,7 +508,7 @@ private fun PlanEditContent(
                 onClick = onEditSessionsPerWeek,
             )
             LightText(
-                text = "Rotation",
+                text = "Rotation · Tap to edit",
                 variant = LightTextVariant.Detail,
                 lighten = true,
                 modifier = Modifier.padding(top = 20.dp, bottom = 4.dp),
@@ -505,7 +523,8 @@ private fun PlanEditContent(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .lightClickable(onClick = { onOpenSlot(index) }),
+                            .lightClickable(onClick = { onOpenSlot(index) })
+                            .padding(end = 8.dp),
                     ) {
                         LightText(text = "${index + 1}. ${slot.name}", variant = LightTextVariant.Copy)
                         val subtitle = if (index == summary.nextSlotIndex) "${slot.kind.displayName} · Next" else slot.kind.displayName
@@ -518,8 +537,8 @@ private fun PlanEditContent(
                     }
                     Box(
                         modifier = Modifier
-                            .padding(horizontal = 8.dp)
-                            .size(reorderSlotSize),
+                            .size(reorderTargetSize)
+                            .let { m -> if (index > 0) m.lightClickable(onClick = { onMoveSlot(index, -1) }) else m },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (index > 0) {
@@ -527,16 +546,20 @@ private fun PlanEditContent(
                                 icon = LightIcons.ARROW_DOWN,
                                 size = REORDER_ICON_SIZE_UNITS,
                                 contentDescription = "Move up",
-                                modifier = Modifier
-                                    .rotate(180f)
-                                    .lightClickable(onClick = { onMoveSlot(index, -1) }),
+                                modifier = Modifier.rotate(180f),
                             )
                         }
                     }
                     Box(
                         modifier = Modifier
-                            .padding(horizontal = 8.dp)
-                            .size(reorderSlotSize),
+                            .size(reorderTargetSize)
+                            .let { m ->
+                                if (index < plan.rotation.lastIndex) {
+                                    m.lightClickable(onClick = { onMoveSlot(index, 1) })
+                                } else {
+                                    m
+                                }
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (index < plan.rotation.lastIndex) {
@@ -544,8 +567,6 @@ private fun PlanEditContent(
                                 icon = LightIcons.ARROW_DOWN,
                                 size = REORDER_ICON_SIZE_UNITS,
                                 contentDescription = "Move down",
-                                modifier = Modifier
-                                    .lightClickable(onClick = { onMoveSlot(index, 1) }),
                             )
                         }
                     }
@@ -589,7 +610,7 @@ private fun SlotDetailContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(UiConstants.SpacedScrollPadding),
+                .padding(UiConstants.scrollViewPadding()),
         ) {
             LightEditableRow(superscript = "Name", label = slot.name, onClick = onRename)
             LightEditableRow(

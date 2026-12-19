@@ -14,6 +14,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -800,6 +801,7 @@ class SettingsScreen(
                     MuscleGroupSingleSelectContent(
                         muscleGroups = state.muscleGroups,
                         selectedId = state.draftPrimaryMuscleGroupId,
+                        doneLabel = "NEXT",
                         onBack = { primaryScreen.goBack(null) },
                         onSelect = viewModel::selectPrimaryMuscleGroup,
                         onDone = {
@@ -828,6 +830,7 @@ class SettingsScreen(
                         muscleGroups = state.muscleGroups,
                         primaryMuscleGroupId = state.draftPrimaryMuscleGroupId,
                         selectedIds = state.draftSecondaryMuscleGroupIds,
+                        doneLabel = if (state.isDraftExerciseCardio()) "NEXT" else "DONE",
                         onBack = { secondaryScreen.goBack(null) },
                         onToggle = viewModel::toggleSecondaryMuscleGroup,
                         onDone = {
@@ -1201,7 +1204,12 @@ private fun MenuContent(
             center = LightTopBarCenter.Text("Settings"),
         )
 
-        Column(modifier = Modifier.weight(1f)) {
+        LightScrollView(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(UiConstants.scrollViewPadding(vertical = 8.dp)),
+        ) {
             SettingsMenuRow(title = "Muscle Groups", onClick = onMuscleGroups)
             SettingsMenuRow(title = "Exercises", onClick = onExercises)
             if (UiConstants.INTERVAL_TRAINING_ENABLED) {
@@ -1243,7 +1251,8 @@ private fun AboutContent(onBack: () -> Unit) {
         LightScrollView(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .padding(UiConstants.scrollViewPadding(vertical = 8.dp)),
         ) {
             AboutRow(title = "Training", detail = aboutVersionLabel(BuildConfig.VERSION_NAME))
             AboutRow(title = "Contact", detail = ABOUT_CONTACT_EMAIL)
@@ -1257,7 +1266,7 @@ private fun AboutRow(title: String, detail: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 16.dp),
+            .padding(vertical = 14.dp),
     ) {
         LightText(text = title, variant = LightTextVariant.Copy)
         LightText(
@@ -1281,7 +1290,7 @@ private fun SettingsMenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .let { if (enabled) it.lightClickable(onClick = onClick) else it }
-            .padding(horizontal = 32.dp, vertical = 16.dp),
+            .padding(vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -1326,11 +1335,12 @@ private fun MuscleGroupListContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.SpacedScrollPadding),
+                        .padding(UiConstants.scrollViewPadding(vertical = 8.dp)),
                 ) {
                     state.muscleGroups.forEach { group ->
                         SingleFieldEditableRow(
                             label = group.name,
+                            deleteMuted = group.id == CARDIO_MUSCLE_GROUP_ID,
                             onEdit = { onEdit(group) },
                             onDelete = { onDelete(group) },
                         )
@@ -1377,20 +1387,15 @@ private fun ExerciseListContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.DenseScrollPadding),
+                        .padding(UiConstants.scrollViewPadding(vertical = 8.dp)),
                 ) {
                     state.exercises.forEach { exercise ->
                         val primaryName = muscleGroupsById[exercise.primaryMuscleGroupId]?.name ?: "Unknown"
                         val secondaryNames = exercise.secondaryMuscleGroupIds
                             .mapNotNull { muscleGroupsById[it]?.name }
-                        val subtitle = if (secondaryNames.isEmpty()) {
-                            primaryName
-                        } else {
-                            "$primaryName + ${secondaryNames.joinToString(", ")}"
-                        }
                         LightEditableRow(
                             label = exercise.name,
-                            subscript = subtitle,
+                            subscript = formatMuscleGroupSummary(primaryName, secondaryNames),
                             onClick = { onEdit(exercise) },
                         )
                     }
@@ -1416,28 +1421,46 @@ private fun SingleFieldEditableRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    deleteMuted: Boolean = false,
 ) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LightText(text = label, variant = LightTextVariant.Copy, modifier = Modifier.weight(1f))
-        LightIcon(
-            icon = LightIcons.PENCIL,
-            size = 2f,
-            contentDescription = "Edit $label",
+        LightText(
+            text = label,
+            variant = LightTextVariant.Copy,
+            modifier = Modifier
+                .weight(1f)
+                .lightClickable(onClick = onEdit)
+                .padding(top = 12.dp, bottom = 12.dp, end = 8.dp),
+        )
+        Box(
             modifier = Modifier
                 .lightClickable(onClick = onEdit)
-                .padding(end = 16.dp),
-        )
-        LightIcon(
-            icon = LightIcons.TRASH,
-            size = 2f,
-            contentDescription = "Delete $label",
-            modifier = Modifier.lightClickable(onClick = onDelete),
-        )
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            LightIcon(
+                icon = LightIcons.PENCIL,
+                size = 2f,
+                contentDescription = "Edit $label",
+            )
+        }
+        Box(
+            modifier = Modifier
+                .padding(start = 6.dp)
+                .lightClickable(onClick = onDelete)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            LightIcon(
+                icon = LightIcons.TRASH,
+                size = 2f,
+                contentDescription = "Delete $label",
+                modifier = if (deleteMuted) Modifier.alpha(0.35f) else Modifier,
+            )
+        }
     }
 }
 
@@ -1481,23 +1504,26 @@ private fun ExerciseDetailContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 32.dp, vertical = 16.dp),
+                .padding(UiConstants.scrollViewPadding()),
         ) {
             LightEditableRow(superscript = "Name", label = state.draftExerciseName, onClick = onEditName)
             LightEditableRow(
                 superscript = "Primary muscle group",
                 label = primaryName,
+                lightenLabel = primaryGroup == null,
                 onClick = onEditPrimaryGroup,
             )
             LightEditableRow(
                 superscript = "Secondary muscle groups",
                 label = secondaryText,
+                lightenLabel = secondaryNames.isEmpty(),
                 onClick = onEditSecondaryGroups,
             )
             if (isCardio) {
                 LightEditableRow(
                     superscript = "Track",
                     label = trackedFieldsText,
+                    lightenLabel = state.draftTrackedFields.isEmpty(),
                     onClick = onEditTrackedFields,
                 )
             }
@@ -1522,6 +1548,7 @@ private fun MuscleGroupSingleSelectContent(
     onBack: () -> Unit,
     onSelect: (String) -> Unit,
     onDone: () -> Unit,
+    doneLabel: String = "DONE",
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         LightTopBar(
@@ -1543,7 +1570,7 @@ private fun MuscleGroupSingleSelectContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.SpacedScrollPadding),
+                        .padding(UiConstants.scrollViewPadding()),
                 ) {
                     muscleGroups.forEach { group ->
                         SelectableRow(
@@ -1558,7 +1585,7 @@ private fun MuscleGroupSingleSelectContent(
 
         LightBottomBar(
             items = listOf(
-                LightBarButton.Text(text = "DONE", onClick = onDone),
+                LightBarButton.Text(text = doneLabel, onClick = onDone),
             ),
         )
     }
@@ -1572,6 +1599,7 @@ private fun MuscleGroupMultiSelectContent(
     onBack: () -> Unit,
     onToggle: (String) -> Unit,
     onDone: () -> Unit,
+    doneLabel: String = "DONE",
 ) {
     val selectableGroups = muscleGroups.filter { it.id != primaryMuscleGroupId }
 
@@ -1595,7 +1623,7 @@ private fun MuscleGroupMultiSelectContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.SpacedScrollPadding),
+                        .padding(UiConstants.scrollViewPadding()),
                 ) {
                     selectableGroups.forEach { group ->
                         SelectableRow(
@@ -1610,7 +1638,7 @@ private fun MuscleGroupMultiSelectContent(
 
         LightBottomBar(
             items = listOf(
-                LightBarButton.Text(text = "DONE", onClick = onDone),
+                LightBarButton.Text(text = doneLabel, onClick = onDone),
             ),
         )
     }
@@ -1637,7 +1665,7 @@ private fun TrackedFieldMultiSelectContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(UiConstants.SpacedScrollPadding),
+                .padding(UiConstants.scrollViewPadding()),
         ) {
             TrackedField.entries.forEach { field ->
                 SelectableRow(
@@ -1667,6 +1695,7 @@ private fun SelectableRow(
             .fillMaxWidth()
             .lightClickable(onClick = onClick)
             .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         LightText(text = title, variant = LightTextVariant.Copy, modifier = Modifier.weight(1f))
         LightIcon(
@@ -1679,7 +1708,11 @@ private fun SelectableRow(
 
 @Composable
 private fun EmptyListMessage(title: String, detail: String) {
-    Column(modifier = Modifier.fillMaxSize().padding(32.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = UiConstants.screenHorizontalMargin(), vertical = 24.dp),
+    ) {
         LightText(text = title, variant = LightTextVariant.Copy, lighten = true)
         LightText(
             text = detail,
@@ -1719,7 +1752,7 @@ private fun IntervalSchemeListContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.DenseScrollPadding),
+                        .padding(UiConstants.scrollViewPadding(vertical = 8.dp)),
                 ) {
                     state.intervalSchemes.forEach { scheme ->
                         IntervalSchemeRow(
