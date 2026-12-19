@@ -10,8 +10,14 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLParameters
 import javax.net.ssl.X509TrustManager
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.tasks.IgnoreEmptyDirectories
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 
 plugins {
@@ -310,4 +316,109 @@ tasks.register<UploadToolTask>("uploadTool") {
         providers.gradleProperty("device.timeoutSeconds").map { it.toLong() }.orElse(60L)
     )
     pollIntervalSeconds.set(2L)
+}
+
+abstract class CheckKotlinFileLengthTask : DefaultTask() {
+
+    @get:InputDirectory
+    @get:IgnoreEmptyDirectories
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sourceDir: DirectoryProperty
+
+    @get:Input
+    abstract val maxLines: Property<Int>
+
+    @get:Input
+    abstract val grandfatheredFileLimits: MapProperty<String, Int>
+
+    @TaskAction
+    fun check() {
+        val root = sourceDir.get().asFile
+        val defaultLimit = maxLines.get()
+        val grandfathered = grandfatheredFileLimits.get()
+
+        val kotlinFiles =
+            root
+                .walkTopDown()
+                .filter { it.isFile && it.extension == "kt" }
+                .sortedBy { it.relativeTo(root).invariantSeparatorsPath }
+                .toList()
+
+        val seenPaths = mutableSetOf<String>()
+        val violations = mutableListOf<String>()
+        val staleEntries = mutableListOf<String>()
+
+        for (file in kotlinFiles) {
+            val relativePath = file.relativeTo(root).invariantSeparatorsPath
+            seenPaths += relativePath
+            val lineCount = file.useLines { it.count() }
+            val grandfatheredCap = grandfathered[relativePath]
+
+            if (grandfatheredCap != null) {
+                if (lineCount > grandfatheredCap) {
+                    violations +=
+                        "  - tool/src/main/kotlin/$relativePath: $lineCount lines " +
+                            "(grandfathered cap: $grandfatheredCap; target limit: $defaultLimit)"
+                } else if (lineCount <= defaultLimit) {
+                    staleEntries +=
+                        "  - $relativePath ($lineCount lines <= $defaultLimit)"
+                }
+            } else if (lineCount > defaultLimit) {
+                violations +=
+                    "  - tool/src/main/kotlin/$relativePath: $lineCount lines (limit: $defaultLimit)"
+            }
+        }
+
+        for (allowedPath in grandfathered.keys.sorted()) {
+            if (allowedPath !in seenPaths) {
+                staleEntries += "  - $allowedPath (file no longer exists)"
+            }
+        }
+
+        if (violations.isNotEmpty() || staleEntries.isNotEmpty()) {
+            val message = buildString {
+                if (violations.isNotEmpty()) {
+                    appendLine("Kotlin source file length check failed (max $defaultLimit lines):")
+                    violations.forEach { appendLine(it) }
+                    appendLine()
+                    appendLine(
+                        "Fix: Split oversized files by sub-screen or responsibility into smaller cohesive files " +
+                            "(for example: UI state/models, ViewModel, screen navigation/menu, and per-sub-screen " +
+                            "*Content.kt files) so each file stays at or below $defaultLimit lines."
+                    )
+                }
+                if (staleEntries.isNotEmpty()) {
+                    if (isNotEmpty()) appendLine()
+                    appendLine(
+                        "Stale grandfatheredFileLimits entries in tool/build.gradle.kts " +
+                            "(remove these now that the files are within the $defaultLimit-line limit or deleted):"
+                    )
+                    staleEntries.forEach { appendLine(it) }
+                }
+            }
+            throw GradleException(message.trimEnd())
+        }
+    }
+}
+
+val checkKotlinFileLength =
+    tasks.register<CheckKotlinFileLengthTask>("checkKotlinFileLength") {
+        group = "verification"
+        description = "Fails if any Kotlin source file under tool/src/main/kotlin exceeds the line limit."
+        sourceDir.set(layout.projectDirectory.dir("src/main/kotlin"))
+        maxLines.set(500)
+        // Pre-existing files that already exceeded 500 lines when this check was added.
+        // Each is capped at its existing size so it cannot grow further until split in a dedicated PR.
+        grandfatheredFileLimits.set(
+            mapOf(
+                "com/wsturgiss/training/SettingsScreen.kt" to 1892,
+                "com/wsturgiss/training/PlanScreen.kt" to 658,
+                "com/wsturgiss/training/CardioSessionDetailScreen.kt" to 536,
+                "com/wsturgiss/training/model/TrainingRepository.kt" to 525,
+            )
+        )
+    }
+
+tasks.named("check") {
+    dependsOn(checkKotlinFileLength)
 }
