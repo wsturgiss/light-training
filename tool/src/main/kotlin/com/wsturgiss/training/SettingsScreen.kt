@@ -673,6 +673,10 @@ class SettingsScreen(
 
     override fun createViewModel(): SettingsViewModel = SettingsViewModel(lightContext.dataStore, repository)
 
+    private fun openLiveHeartRate() {
+        navigateTo(screenFactory = { LiveHeartRateScreen(it) })
+    }
+
     private fun openAbout() {
         navigateTo(
             screenFactory = { activity ->
@@ -1173,6 +1177,7 @@ class SettingsScreen(
                     onIntervalSchemes = ::openIntervalSchemes,
                     onToggleWeightUnit = viewModel::toggleWeightUnit,
                     onToggleDistanceUnit = viewModel::toggleDistanceUnit,
+                    onLiveHeartRate = ::openLiveHeartRate,
                     onAbout = ::openAbout,
                 )
             }
@@ -1189,6 +1194,7 @@ private fun MenuContent(
     onIntervalSchemes: () -> Unit,
     onToggleWeightUnit: () -> Unit,
     onToggleDistanceUnit: () -> Unit,
+    onLiveHeartRate: () -> Unit,
     onAbout: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1217,6 +1223,7 @@ private fun MenuContent(
                 value = state.distanceUnit.displayName.uppercase(),
                 onClick = onToggleDistanceUnit,
             )
+            SettingsMenuRow(title = "Live Heart Rate", onClick = onLiveHeartRate)
             SettingsMenuRow(title = "About", onClick = onAbout)
         }
     }

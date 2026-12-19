@@ -356,6 +356,14 @@ class SessionDetailScreen(
 
     private val repository = lightContext.trainingRepository()
 
+    private val heartRate = SessionHeartRate(lightContext)
+
+    override fun willShow() = AppForeground.onScreenShow()
+
+    override fun onAppPause() = AppForeground.onAppPause()
+
+    override fun onScreenDestroy() = heartRate.close()
+
     override fun createViewModel(): SessionDetailViewModel =
         SessionDetailViewModel(sessionId, lightContext.dataStore, repository)
 
@@ -494,6 +502,7 @@ class SessionDetailScreen(
                 SessionOverviewContent(
                     state = state,
                     scrollState = overviewScrollState,
+                    heartRateRow = { SessionHeartRateRow(heartRate, horizontalPadding = 16.dp) },
                     onBack = {
                         if (!navigatingBack) {
                             navigatingBack = true
@@ -543,6 +552,7 @@ class SessionDetailScreen(
 private fun SessionOverviewContent(
     state: SessionDetailUiState,
     scrollState: ScrollState,
+    heartRateRow: @Composable () -> Unit,
     onBack: () -> Unit,
     onAddSet: (Int) -> Unit,
     onEditSet: (Int, Int) -> Unit,
@@ -572,6 +582,8 @@ private fun SessionOverviewContent(
             ),
             center = LightTopBarCenter.Text("Exercises"),
         )
+
+        if (session != null && !session.isCompleted) heartRateRow()
 
         Column(modifier = Modifier.weight(1f)) {
             if (session == null) {

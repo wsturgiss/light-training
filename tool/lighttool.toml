@@ -4,7 +4,9 @@ label = "Training"
 versionCode = 10
 versionName = "0.3.2"
 permissions = []   # the tool's own code needs none (SDK libraries still merge in INTERNET, CAMERA, ...)
-capabilities = ["tool-manager-provider"]   # LightOS backup export of sessions/ (see tool/PERSISTENCE.md)
+# tool-manager-provider: LightOS backup export of sessions/ (see tool/PERSISTENCE.md)
+# bluetooth-le: live heart rate; exists only in the patched SDK (see light-sdk-patch/README.md)
+capabilities = ["tool-manager-provider", "bluetooth-le"]
 orientation = "portrait"
 # for the LightOS emulator, use the line below and build with -DlightSdk.allowAltServerPackage=true
 # serverPackage = "com.thelightphone.sdk.emulator"
