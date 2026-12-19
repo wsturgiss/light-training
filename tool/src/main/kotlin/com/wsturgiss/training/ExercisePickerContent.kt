@@ -44,7 +44,11 @@ fun ExercisePickerContent(
         Column(modifier = Modifier.weight(1f)) {
             if (isLoading) {
             } else if (exercises.isEmpty()) {
-                Column(modifier = Modifier.fillMaxSize().padding(32.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = UiConstants.screenHorizontalMargin(), vertical = 24.dp),
+                ) {
                     LightText(
                         text = "No cardio exercises yet",
                         variant = LightTextVariant.Copy,
@@ -61,7 +65,7 @@ fun ExercisePickerContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.DenseScrollPadding),
+                        .padding(UiConstants.scrollViewPadding(vertical = 8.dp)),
                 ) {
                     exercises.forEach { exercise ->
                         LightText(
@@ -70,7 +74,7 @@ fun ExercisePickerContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .lightClickable(onClick = { onSelect(exercise) })
-                                .padding(vertical = 10.dp),
+                                .padding(vertical = 12.dp),
                         )
                     }
                 }

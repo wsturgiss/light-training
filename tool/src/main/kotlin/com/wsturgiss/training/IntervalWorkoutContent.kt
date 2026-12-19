@@ -159,7 +159,7 @@ private fun IntervalPresetContent(
         LightScrollView(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(UiConstants.SpacedScrollPadding),
+                .padding(UiConstants.scrollViewPadding()),
         ) {
             customSchemes.forEach { scheme ->
                 IntervalPresetRow(

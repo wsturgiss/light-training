@@ -1,9 +1,9 @@
 package com.wsturgiss.training
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import android.os.SystemClock
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -379,7 +379,7 @@ private fun LogResultsContent(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 32.dp, vertical = 16.dp),
+                .padding(horizontal = UiConstants.screenHorizontalMargin(), vertical = 16.dp),
         ) {
             LightText(
                 text = "Log results",
@@ -391,12 +391,14 @@ private fun LogResultsContent(
                 superscript = "Duration",
                 label = (durationSeconds?.let { formatDuration(it) } ?: "Not set") +
                     if (isTimerRunning) " · Running" else "",
+                lightenLabel = durationSeconds == null && !isTimerRunning,
                 onClick = onEditDuration,
             )
             if (TrackedField.DISTANCE in trackedFields) {
                 LightEditableRow(
                     superscript = "Distance",
                     label = distanceTenths?.let { "%.1f %s".format(it / 10.0, distanceUnit.displayName) } ?: "Not set",
+                    lightenLabel = distanceTenths == null,
                     onClick = onEditDistance,
                 )
             }
@@ -407,7 +409,11 @@ private fun LogResultsContent(
                     distanceTenths = distanceTenths,
                     distanceUnit = distanceUnit,
                 )
-                DetailRow(label = "Pace", value = pace ?: "Add duration and distance to see pace")
+                DetailRow(
+                    label = "Pace",
+                    value = pace ?: "Add duration and distance to see pace",
+                    lightenValue = pace == null,
+                )
             }
         }
 
