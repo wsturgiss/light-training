@@ -80,7 +80,7 @@ data class SessionDetailUiState(
     val exerciseLibrary: List<Exercise> = emptyList(),
     val muscleGroups: List<MuscleGroup> = emptyList(),
     val draftReps: Int = DEFAULT_REPS,
-    val draftWeightKg: Double? = null,
+    val draftWeight: InitialWeight = InitialWeight.Unset,
     // See AddSetContent's sessionKey.
     val addSetSession: Long = 0L,
     val scrollToLatestExercise: Boolean = false,
@@ -153,11 +153,11 @@ class SessionDetailViewModel(
         val lastSet = sets.lastOrNull { it.status == SetStatus.LOGGED }
             ?: sets.lastOrNull().takeUnless { session?.isCompleted == true }
         val prefillReps = lastSet?.reps ?: DEFAULT_REPS
-        val prefillWeightKg = normalizeWeightKg(lastSet?.weightKg)
+        val prefillWeight = InitialWeight.fromSet(lastSet)
         _uiState.update {
             it.copy(
                 draftReps = prefillReps,
-                draftWeightKg = prefillWeightKg,
+                draftWeight = prefillWeight,
                 addSetSession = it.addSetSession + 1,
             )
         }
@@ -169,7 +169,7 @@ class SessionDetailViewModel(
         _uiState.update {
             it.copy(
                 draftReps = set.reps,
-                draftWeightKg = normalizeWeightKg(set.weightKg),
+                draftWeight = InitialWeight.fromSet(set),
                 addSetSession = it.addSetSession + 1,
             )
         }
@@ -386,7 +386,7 @@ class SessionDetailScreen(
                         title = state.session?.exercises?.getOrNull(exerciseIndex)?.name ?: "Add set",
                         weightUnit = state.weightUnit,
                         initialReps = state.draftReps,
-                        initialWeightKg = state.draftWeightKg,
+                        initialWeight = state.draftWeight,
                         onConfirm = { reps, weightKg ->
                             viewModel.submitSet(exerciseIndex, editingSetIndex, reps, weightKg)
                             addSetScreen.goBack(Unit)

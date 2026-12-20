@@ -31,6 +31,7 @@ import com.thelightphone.sdk.server.backup.webDavBackupLeafView
 import com.thelightphone.sdk.server.toolmanager.developerModeDataView
 import com.thelightphone.sdk.server.toolmanager.getApkInboxSignaturesDirectory
 import com.thelightphone.sdk.server.toolmanager.readSigningKeyHash
+import com.thelightphone.sdk.server.toolmanager.toolInfoFallbackSpec
 import com.thelightphone.sdk.shared.LightResult
 import com.thelightphone.sdk.shared.LightServiceMethod
 import com.thelightphone.sdk.trust.AdmissionStore
@@ -203,6 +204,12 @@ class EmulatorApplication : Application(), Configuration.Provider {
             onRevokeToolUid = EmulatorLocationHelper::revokeUid
             permissionActivity = LightSdkPermissionActivity::class.java
             onDeviceKeyEvent = { _, request -> handleDeviceKeyEvent(request) }
+            onOpenBluetoothSettings = {
+                EmulatorNavController.navigateTo(
+                    Nav.Settings(startingScreen = EmulatorSettingsNav.Bluetooth)
+                )
+                foregroundEmulator()
+            }
             getKeyboardPackage = ::installedLp3Keyboard
             // emulator is running on local device, automatically approve network
             isNetworkApprovedForToolManager = { true }
@@ -335,7 +342,11 @@ class EmulatorApplication : Application(), Configuration.Provider {
         }
 
     private fun buildToolManagerRoot(): RootDataTree {
-        return RootDataTree {
+        return RootDataTree(
+            // when you try to navigate directly to a tool's page but it doesn't have any tool manager
+            // functionality, we can fall back to a basic info page
+            deepLinkFallback = { toolInfoFallbackSpec(it) }
+        ) {
             val developerMode =
                 developerModeDataView(this, LightSdkServer.getToolManagerKeyCipher())
             val onBackupLinked: suspend (RemoteBackupProvider) -> Unit = {

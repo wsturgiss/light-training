@@ -9,19 +9,99 @@ import kotlin.test.assertNull
 class WeightWheelTest {
 
     @Test
+    fun `unset initial weight defaults to first numeric step instead of BW in kg and lb`() {
+        val kgOptions = WeightWheelOptions.forInitialWeight(initialWeightKg = null, unit = WeightUnit.KG)
+        assertEquals(DEFAULT_WEIGHT_INDEX, kgOptions.initialIndex)
+        assertEquals("2.5", kgOptions.formatAt(kgOptions.initialIndex))
+        assertEquals(2.5, kgOptions.valueAt(kgOptions.initialIndex))
+        assertEquals(
+            2.5,
+            kgOptions.resolveWeightKg(
+                selectedIndex = kgOptions.initialIndex,
+                initialWeightKg = null,
+                unit = WeightUnit.KG,
+            ),
+        )
+
+        val lbOptions = WeightWheelOptions.forInitialWeight(initialWeightKg = null, unit = WeightUnit.LB)
+        assertEquals(DEFAULT_WEIGHT_INDEX, lbOptions.initialIndex)
+        assertEquals("2.5", lbOptions.formatAt(lbOptions.initialIndex))
+        val savedLbInKg = lbOptions.resolveWeightKg(
+            selectedIndex = lbOptions.initialIndex,
+            initialWeightKg = null,
+            unit = WeightUnit.LB,
+        )
+        assertEquals("2.5", formatWeight(WeightUnit.LB.fromKg(requireNotNull(savedLbInKg))))
+
+        // InitialWeight.Unset matches the unset null default.
+        assertEquals(
+            DEFAULT_WEIGHT_INDEX,
+            WeightWheelOptions.forInitialWeight(InitialWeight.Unset, WeightUnit.KG).initialIndex,
+        )
+        assertEquals(
+            DEFAULT_WEIGHT_INDEX,
+            WeightWheelOptions.forInitialWeight(InitialWeight.Unset, WeightUnit.LB).initialIndex,
+        )
+    }
+
+    @Test
+    fun `explicit bodyweight defaults to index 0 BW in kg and lb`() {
+        val kgOptions = WeightWheelOptions.forInitialWeight(
+            initialWeightKg = null,
+            unit = WeightUnit.KG,
+            defaultToBodyweight = true,
+        )
+        assertEquals(BODYWEIGHT_INDEX, kgOptions.initialIndex)
+        assertEquals("BW", kgOptions.formatAt(kgOptions.initialIndex))
+        assertNull(kgOptions.valueAt(kgOptions.initialIndex))
+        assertNull(
+            kgOptions.resolveWeightKg(
+                selectedIndex = kgOptions.initialIndex,
+                initialWeightKg = null,
+                unit = WeightUnit.KG,
+            ),
+        )
+
+        val lbOptions = WeightWheelOptions.forInitialWeight(InitialWeight.Bodyweight, WeightUnit.LB)
+        assertEquals(BODYWEIGHT_INDEX, lbOptions.initialIndex)
+        assertEquals("BW", lbOptions.formatAt(lbOptions.initialIndex))
+        assertNull(
+            lbOptions.resolveWeightKg(
+                selectedIndex = lbOptions.initialIndex,
+                initialWeightKg = null,
+                unit = WeightUnit.LB,
+            ),
+        )
+    }
+
+    @Test
     fun `wheel index 0 is labeled BW and resolves to null bodyweight`() {
         val options = WeightWheelOptions.forInitialWeight(initialWeightKg = null, unit = WeightUnit.KG)
 
-        assertEquals(0, options.initialIndex)
-        assertEquals("BW", options.formatAt(0))
-        assertNull(options.valueAt(0))
-        assertNull(options.resolveWeightKg(selectedIndex = 0, initialWeightKg = null, unit = WeightUnit.KG))
+        assertEquals("BW", options.formatAt(BODYWEIGHT_INDEX))
+        assertNull(options.valueAt(BODYWEIGHT_INDEX))
+        assertNull(options.resolveWeightKg(selectedIndex = BODYWEIGHT_INDEX, initialWeightKg = null, unit = WeightUnit.KG))
 
         // Spinning away to 5 kg and back to index 0 still resolves to null bodyweight, never 0 kg.
         val fiveIndex = options.values.indexOf(5.0)
         assertEquals("5", options.formatAt(fiveIndex))
         assertEquals(5.0, options.resolveWeightKg(selectedIndex = fiveIndex, initialWeightKg = null, unit = WeightUnit.KG))
-        assertNull(options.resolveWeightKg(selectedIndex = 0, initialWeightKg = null, unit = WeightUnit.KG))
+        assertNull(options.resolveWeightKg(selectedIndex = BODYWEIGHT_INDEX, initialWeightKg = null, unit = WeightUnit.KG))
+    }
+
+    @Test
+    fun `initial weight fromSet distinguishes unset, explicit bodyweight, and weighted sets`() {
+        assertEquals(InitialWeight.Unset, InitialWeight.fromSet(null))
+        assertEquals(InitialWeight.Bodyweight, InitialWeight.fromSet(WeightSet(reps = 10, weightKg = null)))
+        assertEquals(InitialWeight.Bodyweight, InitialWeight.fromSet(WeightSet(reps = 10, weightKg = 0.0)))
+        assertEquals(InitialWeight.Bodyweight, InitialWeight.fromSet(WeightSet(reps = 10, weightKg = -2.5)))
+        assertEquals(InitialWeight.Kilograms(60.0), InitialWeight.fromSet(WeightSet(reps = 8, weightKg = 60.0)))
+
+        val weightedKg = WeightWheelOptions.forInitialWeight(InitialWeight.Kilograms(60.0), WeightUnit.KG)
+        assertEquals("60", weightedKg.formatAt(weightedKg.initialIndex))
+
+        val weightedLb = WeightWheelOptions.forInitialWeight(InitialWeight.Kilograms(15.0), WeightUnit.LB)
+        assertEquals("33.1", weightedLb.formatAt(weightedLb.initialIndex))
     }
 
     @Test

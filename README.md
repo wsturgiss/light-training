@@ -50,6 +50,17 @@ Releases are built by Light, via **Submit Build** on the developer dashboard, fr
 - Bump `versionCode` and `versionName` in `tool/lighttool.toml` for every submission.
 - Database schema changes use Room auto-migrations. The SDK's `buildDatabase()` can't take hand-written migrations ([light-sdk#227](https://github.com/lightphone/light-sdk/issues/227)), and the schema snapshots live in `tool/src/main/assets/schemas/` so the builder can read them. See the note on `TrainingDatabase`.
 
+`scripts/release.sh` does the release steps:
+
+```bash
+scripts/release.sh bump 0.3.2           # opens a PR: versionName 0.3.2, versionCode +1
+# merge the PR, then:
+scripts/release.sh publish              # dry run: tests, release build, checks the APK, drafts notes
+scripts/release.sh publish --notes notes.md --yes   # tags origin/main, publishes the GitHub release
+```
+
+`publish` prints the full 40-character commit SHA for **Submit Build**; the dashboard doesn't accept a short SHA. The GitHub release carries a sideloadable APK signed with the LightSDK dev key.
+
 To check a release build locally the way the builder runs it:
 
 ```bash
