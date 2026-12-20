@@ -8,6 +8,13 @@ import com.thelightphone.sdk.ui.gridUnitsAsDp
 
 object UiConstants {
     /**
+     * Start-only padding for dense [com.thelightphone.sdk.ui.LightScrollView] lists, keeping the
+     * 8dp left margin while letting the built-in right scrollbar sit flush against the screen edge.
+     */
+    fun denseScrollViewPadding(vertical: Dp = 8.dp): PaddingValues =
+        PaddingValues(start = 8.dp, top = vertical, bottom = vertical)
+
+    /**
      * Start-only padding for [com.thelightphone.sdk.ui.LightScrollView], aligned to LightTopBar's
      * 1-grid-unit edge so the built-in right scrollbar sits flush against the screen edge.
      */

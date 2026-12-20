@@ -158,12 +158,12 @@ private fun SingleFieldEditableRow(
             modifier = Modifier
                 .weight(1f)
                 .lightClickable(onClick = onEdit)
-                .padding(top = 12.dp, bottom = 12.dp, end = 8.dp),
+                .padding(top = 8.dp, bottom = 8.dp, end = 8.dp),
         )
         Box(
             modifier = Modifier
                 .lightClickable(onClick = onEdit)
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
             LightIcon(
@@ -174,9 +174,9 @@ private fun SingleFieldEditableRow(
         }
         Box(
             modifier = Modifier
-                .padding(start = 6.dp)
+                .padding(start = 4.dp)
                 .lightClickable(onClick = onDelete)
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
             LightIcon(

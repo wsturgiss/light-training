@@ -65,7 +65,7 @@ fun ExercisePickerContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.scrollViewPadding(vertical = 8.dp)),
+                        .padding(UiConstants.denseScrollViewPadding()),
                 ) {
                     exercises.forEach { exercise ->
                         LightText(
@@ -74,7 +74,7 @@ fun ExercisePickerContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .lightClickable(onClick = { onSelect(exercise) })
-                                .padding(vertical = 12.dp),
+                                .padding(vertical = 10.dp),
                         )
                     }
                 }

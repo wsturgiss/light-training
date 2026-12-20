@@ -298,7 +298,7 @@ private fun ActivityList(
     LightScrollView(
         modifier = Modifier
             .fillMaxSize()
-            .padding(UiConstants.scrollViewPadding()),
+            .padding(UiConstants.scrollViewPadding(vertical = 8.dp)),
     ) {
         activities.forEach { activity ->
             when (activity) {
@@ -319,7 +319,7 @@ private fun SessionRow(session: WorkoutSession, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .lightClickable(onClick = onClick)
-            .padding(vertical = 12.dp),
+            .padding(vertical = 8.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -349,7 +349,7 @@ private fun SessionRow(session: WorkoutSession, onClick: () -> Unit) {
                 text = summary,
                 variant = LightTextVariant.Detail,
                 lighten = true,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = 2.dp),
             )
         }
     }
@@ -362,7 +362,7 @@ private fun CardioSessionRow(activity: LoggedActivity.Cardio, distanceUnit: Dist
         modifier = Modifier
             .fillMaxWidth()
             .lightClickable(onClick = onClick)
-            .padding(vertical = 12.dp),
+            .padding(vertical = 8.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -385,7 +385,7 @@ private fun CardioSessionRow(activity: LoggedActivity.Cardio, distanceUnit: Dist
             text = cardioSessionSummary(session, distanceUnit),
             variant = LightTextVariant.Detail,
             lighten = true,
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier.padding(top = 2.dp),
         )
     }
 }

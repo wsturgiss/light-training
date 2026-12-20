@@ -251,7 +251,7 @@ private fun ExerciseListContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.scrollViewPadding(vertical = 8.dp)),
+                        .padding(UiConstants.denseScrollViewPadding()),
                 ) {
                     state.exercises.forEach { exercise ->
                         val primaryName = muscleGroupsById[exercise.primaryMuscleGroupId]?.name ?: "Unknown"

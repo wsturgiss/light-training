@@ -90,7 +90,7 @@ private fun MenuContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(UiConstants.scrollViewPadding(vertical = 8.dp)),
+                .padding(UiConstants.scrollViewPadding(vertical = 0.dp)),
         ) {
             SettingsMenuRow(title = "Muscle Groups", onClick = onMuscleGroups)
             SettingsMenuRow(title = "Exercises", onClick = onExercises)

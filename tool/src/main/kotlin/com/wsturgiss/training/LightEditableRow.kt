@@ -71,7 +71,7 @@ internal fun LightEditableRow(
                 size = EDIT_ICON_SIZE_UNITS,
                 contentDescription = "Edit $label",
                 modifier = Modifier
-                    .padding(start = 12.dp)
+                    .padding(start = 8.dp)
                     .lightClickable(onClick = onEdit ?: onClick),
             )
         }

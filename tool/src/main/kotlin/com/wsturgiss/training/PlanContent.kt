@@ -76,17 +76,15 @@ internal fun PlanOverviewContent(
                         .fillMaxSize()
                         .padding(UiConstants.scrollViewPadding()),
                 ) {
-                    LightText(text = "Next", variant = LightTextVariant.Detail, lighten = true)
+                    LightText(
+                        text = "Next · ${summary.nextSlot.kind.displayName}",
+                        variant = LightTextVariant.Detail,
+                        lighten = true,
+                    )
                     LightText(
                         text = summary.nextSlot.name,
                         variant = LightTextVariant.Copy,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                    LightText(
-                        text = summary.nextSlot.kind.displayName,
-                        variant = LightTextVariant.Detail,
-                        lighten = true,
-                        modifier = Modifier.padding(top = 2.dp, bottom = 16.dp),
+                        modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
                     )
                     LightText(text = "This week", variant = LightTextVariant.Detail, lighten = true)
                     LightText(
@@ -148,7 +146,8 @@ internal fun PlanEditContent(
     onAddSlot: () -> Unit,
 ) {
     val plan = summary.plan
-    val reorderTargetSize = REORDER_ICON_SIZE_UNITS.gridUnitsAsDp() + 16.dp
+    val reorderSlotSize = REORDER_ICON_SIZE_UNITS.gridUnitsAsDp()
+    val reorderTargetWidth = reorderSlotSize + 16.dp
     Column(modifier = Modifier.fillMaxSize()) {
         LightTopBar(
             leftButton = LightBarButton.LightIcon(
@@ -200,7 +199,7 @@ internal fun PlanEditContent(
                     }
                     Box(
                         modifier = Modifier
-                            .size(reorderTargetSize)
+                            .size(width = reorderTargetWidth, height = reorderSlotSize)
                             .let { m -> if (index > 0) m.lightClickable(onClick = { onMoveSlot(index, -1) }) else m },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -215,7 +214,7 @@ internal fun PlanEditContent(
                     }
                     Box(
                         modifier = Modifier
-                            .size(reorderTargetSize)
+                            .size(width = reorderTargetWidth, height = reorderSlotSize)
                             .let { m ->
                                 if (index < plan.rotation.lastIndex) {
                                     m.lightClickable(onClick = { onMoveSlot(index, 1) })

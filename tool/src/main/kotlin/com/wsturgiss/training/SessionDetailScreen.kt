@@ -709,7 +709,7 @@ private fun SessionOverviewContent(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .lightClickable(onClick = { onAddSet(exerciseIndex) })
-                                    .padding(top = 10.dp, bottom = 6.dp, start = 10.dp),
+                                    .padding(top = 8.dp, start = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 LightIcon(
@@ -805,7 +805,7 @@ private fun SessionPickExerciseContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.scrollViewPadding(vertical = 8.dp)),
+                        .padding(UiConstants.denseScrollViewPadding()),
                 ) {
                     strengthExercises.forEach { exercise ->
                         val primaryName = state.muscleGroups
@@ -817,7 +817,7 @@ private fun SessionPickExerciseContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .lightClickable(onClick = { onSelectExercise(exercise) })
-                                .padding(vertical = 10.dp),
+                                .padding(vertical = 6.dp),
                         ) {
                             LightText(text = exercise.name, variant = LightTextVariant.Copy)
                             if (primaryName != null) {
@@ -878,11 +878,12 @@ private fun ManageExercisesContent(
                 }
             } else {
                 val actionIconSizeUnits = 2f
-                val actionTargetSize = actionIconSizeUnits.gridUnitsAsDp() + 16.dp
+                val actionIconSize = actionIconSizeUnits.gridUnitsAsDp()
+                val actionTargetWidth = actionIconSize + 16.dp
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.scrollViewPadding(vertical = 8.dp)),
+                        .padding(UiConstants.denseScrollViewPadding()),
                 ) {
                     session.exercises.forEachIndexed { index, exercise ->
                         Row(
@@ -906,7 +907,7 @@ private fun ManageExercisesContent(
 
                             Box(
                                 modifier = Modifier
-                                    .size(actionTargetSize)
+                                    .size(width = actionTargetWidth, height = actionIconSize)
                                     .let { m -> if (index > 0) m.lightClickable(onClick = { onMoveUp(index) }) else m },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -922,7 +923,7 @@ private fun ManageExercisesContent(
 
                             Box(
                                 modifier = Modifier
-                                    .size(actionTargetSize)
+                                    .size(width = actionTargetWidth, height = actionIconSize)
                                     .let { m ->
                                         if (index < session.exercises.size - 1) {
                                             m.lightClickable(onClick = { onMoveDown(index) })
@@ -943,7 +944,7 @@ private fun ManageExercisesContent(
 
                             Box(
                                 modifier = Modifier
-                                    .size(actionTargetSize)
+                                    .size(width = actionTargetWidth, height = actionIconSize)
                                     .lightClickable(onClick = { onDeleteExercise(index) }),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -993,13 +994,13 @@ private fun SetRow(
             modifier = Modifier
                 .weight(1f)
                 .lightClickable(onClick = onEdit)
-                .padding(vertical = 8.dp),
+                .padding(vertical = 4.dp),
         )
         if (showConfirm) {
             Box(
                 modifier = Modifier
                     .lightClickable(onClick = onConfirm)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 LightIcon(
@@ -1013,7 +1014,7 @@ private fun SetRow(
             modifier = Modifier
                 .padding(start = 4.dp)
                 .lightClickable(onClick = onDelete)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
             LightIcon(
