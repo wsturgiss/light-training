@@ -1,5 +1,6 @@
 package com.wsturgiss.training
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,6 +12,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import com.thelightphone.sdk.rememberKeyboardOptions
 import com.thelightphone.sdk.ui.LightBarButton
@@ -24,6 +26,7 @@ import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.lightClickable
+import com.wsturgiss.training.model.CARDIO_MUSCLE_GROUP_ID
 import com.wsturgiss.training.model.MuscleGroup
 
 internal fun SettingsScreen.openMuscleGroups() {
@@ -111,11 +114,12 @@ private fun MuscleGroupListContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.SpacedScrollPadding),
+                        .padding(UiConstants.scrollViewPadding(vertical = 8.dp)),
                 ) {
                     state.muscleGroups.forEach { group ->
                         SingleFieldEditableRow(
                             label = group.name,
+                            deleteMuted = group.id == CARDIO_MUSCLE_GROUP_ID,
                             onEdit = { onEdit(group) },
                             onDelete = { onDelete(group) },
                         )
@@ -142,27 +146,45 @@ private fun SingleFieldEditableRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    deleteMuted: Boolean = false,
 ) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LightText(text = label, variant = LightTextVariant.Copy, modifier = Modifier.weight(1f))
-        LightIcon(
-            icon = LightIcons.PENCIL,
-            size = 2f,
-            contentDescription = "Edit $label",
+        LightText(
+            text = label,
+            variant = LightTextVariant.Copy,
+            modifier = Modifier
+                .weight(1f)
+                .lightClickable(onClick = onEdit)
+                .padding(top = 8.dp, bottom = 8.dp, end = 8.dp),
+        )
+        Box(
             modifier = Modifier
                 .lightClickable(onClick = onEdit)
-                .padding(end = 16.dp),
-        )
-        LightIcon(
-            icon = LightIcons.TRASH,
-            size = 2f,
-            contentDescription = "Delete $label",
-            modifier = Modifier.lightClickable(onClick = onDelete),
-        )
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            LightIcon(
+                icon = LightIcons.PENCIL,
+                size = 2f,
+                contentDescription = "Edit $label",
+            )
+        }
+        Box(
+            modifier = Modifier
+                .padding(start = 4.dp)
+                .lightClickable(onClick = onDelete)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            LightIcon(
+                icon = LightIcons.TRASH,
+                size = 2f,
+                contentDescription = "Delete $label",
+                modifier = if (deleteMuted) Modifier.alpha(0.35f) else Modifier,
+            )
+        }
     }
 }

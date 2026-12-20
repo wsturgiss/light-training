@@ -32,4 +32,8 @@ fun formatPaceFromKm(totalSeconds: Int, distanceKm: Double?, distanceUnit: Dista
     return formatPace(totalSeconds, distanceUnit.fromKm(km), distanceUnit.displayName)
 }
 
+/** Formats primary and optional secondary muscle groups consistently across all exercise lists. */
+fun formatMuscleGroupSummary(primaryName: String, secondaryNames: List<String>): String =
+    if (secondaryNames.isEmpty()) primaryName else "$primaryName + ${secondaryNames.joinToString(", ")}"
+
 private fun Double.roundToLong(): Long = kotlin.math.round(this).toLong()

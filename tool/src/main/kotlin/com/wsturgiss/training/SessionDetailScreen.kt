@@ -443,9 +443,11 @@ class SessionDetailScreen(
             screenFactory = { activity ->
                 SubScreen<Unit>(activity) { confirmScreen ->
                     val state by viewModel.uiState.collectAsState()
-                    ConfirmDeleteExerciseContent(
-                        exerciseName = state.session
-                            ?.exercises?.getOrNull(exerciseIndex)?.name ?: "this exercise",
+                    val exerciseName = state.session
+                        ?.exercises?.getOrNull(exerciseIndex)?.name ?: "this exercise"
+                    ConfirmDeleteContent(
+                        title = "Delete exercise",
+                        message = "Are you sure you want to delete $exerciseName and its logged sets? This cannot be undone.",
                         onCancel = { confirmScreen.goBack(null) },
                         onConfirm = {
                             viewModel.deleteExerciseAt(exerciseIndex)
@@ -461,9 +463,11 @@ class SessionDetailScreen(
         manageScreen.navigateTo(
             screenFactory = { activity ->
                 SubScreen<Boolean>(activity) { confirmScreen ->
-                    ConfirmDeleteWorkoutContent(
+                    ConfirmDeleteContent(
+                        title = "Delete workout",
+                        message = "Are you sure you want to delete this workout? This cannot be undone.",
                         onCancel = { confirmScreen.goBack(null) },
-                        onConfirmAndNavigate = {
+                        onConfirm = {
                             viewModel.viewModelScope.launch {
                                 viewModel.confirmDeleteWorkout()
                                 confirmScreen.goBack(true)
@@ -576,7 +580,11 @@ private fun SessionOverviewContent(
         Column(modifier = Modifier.weight(1f)) {
             if (session == null) {
                 if (!state.loading) {
-                    Column(modifier = Modifier.fillMaxSize().padding(32.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = UiConstants.screenHorizontalMargin(), vertical = 24.dp),
+                    ) {
                         LightText(
                             text = "This session couldn't be found.",
                             variant = LightTextVariant.Copy,
@@ -589,7 +597,7 @@ private fun SessionOverviewContent(
                     scrollState = scrollState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.SpacedScrollPadding),
+                        .padding(UiConstants.scrollViewPadding()),
                 ) {
                     LightText(
                         text = session.date.format(detailDateFormatter),
@@ -607,7 +615,7 @@ private fun SessionOverviewContent(
                     }
 
                     if (session.exercises.isEmpty()) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp)) {
                             LightText(
                                 text = "No exercises added yet",
                                 variant = LightTextVariant.Copy,
@@ -651,12 +659,14 @@ private fun SessionOverviewContent(
                                 )
                             } else {
                                 if (sections.logged.isNotEmpty()) {
-                                    LightText(
-                                        text = "Logged",
-                                        variant = LightTextVariant.Detail,
-                                        lighten = true,
-                                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
-                                    )
+                                    if (shouldShowLoggedSectionHeader(sections)) {
+                                        LightText(
+                                            text = "Logged",
+                                            variant = LightTextVariant.Detail,
+                                            lighten = true,
+                                            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                                        )
+                                    }
                                     sections.logged.forEach { row ->
                                         val label = setRowLabel(row.displayNumber, row.set, state.weightUnit)
                                         SetRow(
@@ -733,11 +743,15 @@ private fun SessionOverviewContent(
                     contentDescription = "Manage Session",
                 ),
             ) + listOfNotNull(
-                LightBarButton.LightIcon(
-                    icon = LightIcons.ACCEPT,
-                    onClick = onComplete,
-                    contentDescription = "Complete workout",
-                ).takeIf { session != null && !session.isCompleted },
+                if (session != null && !session.isCompleted) {
+                    acceptBarButton(
+                        ready = state.hasLoggedSets,
+                        contentDescription = "Complete workout",
+                        onClick = onComplete,
+                    )
+                } else {
+                    null
+                },
             ),
         )
     }
@@ -770,7 +784,11 @@ private fun SessionPickExerciseContent(
 
         Column(modifier = Modifier.weight(1f)) {
             if (strengthExercises.isEmpty()) {
-                Column(modifier = Modifier.fillMaxSize().padding(32.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = UiConstants.screenHorizontalMargin(), vertical = 24.dp),
+                ) {
                     LightText(
                         text = "No exercises in your library yet",
                         variant = LightTextVariant.Copy,
@@ -787,7 +805,7 @@ private fun SessionPickExerciseContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.DenseScrollPadding),
+                        .padding(UiConstants.denseScrollViewPadding()),
                 ) {
                     strengthExercises.forEach { exercise ->
                         val primaryName = state.muscleGroups
@@ -803,10 +821,8 @@ private fun SessionPickExerciseContent(
                         ) {
                             LightText(text = exercise.name, variant = LightTextVariant.Copy)
                             if (primaryName != null) {
-                                val subtitle = if (secondaryNames.isEmpty()) primaryName
-                                    else "$primaryName, Also: ${secondaryNames.joinToString(", ")}"
                                 LightText(
-                                    text = subtitle,
+                                    text = formatMuscleGroupSummary(primaryName, secondaryNames),
                                     variant = LightTextVariant.Detail,
                                     lighten = true,
                                     modifier = Modifier.padding(top = 4.dp),
@@ -843,30 +859,40 @@ private fun ManageExercisesContent(
 
         Column(modifier = Modifier.weight(1f)) {
             if (session == null || session.exercises.isEmpty()) {
-                Column(modifier = Modifier.fillMaxSize().padding(32.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = UiConstants.screenHorizontalMargin(), vertical = 24.dp),
+                ) {
                     LightText(
                         text = "No exercises to manage",
                         variant = LightTextVariant.Copy,
                         lighten = true,
                     )
+                    LightText(
+                        text = "Tap the trash button below to delete this workout.",
+                        variant = LightTextVariant.Detail,
+                        lighten = true,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
                 }
             } else {
                 val actionIconSizeUnits = 2f
                 val actionIconSize = actionIconSizeUnits.gridUnitsAsDp()
-                val actionIconHorizontalPadding = 8.dp
+                val actionTargetWidth = actionIconSize + 16.dp
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.DenseScrollPadding),
+                        .padding(UiConstants.denseScrollViewPadding()),
                 ) {
                     session.exercises.forEachIndexed { index, exercise ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.Top,
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 LightText(
                                     text = exercise.name,
                                     variant = LightTextVariant.Copy,
@@ -879,54 +905,55 @@ private fun ManageExercisesContent(
                                 )
                             }
 
-                            if (index > 0) {
-                                LightIcon(
-                                    icon = LightIcons.ARROW_DOWN,
-                                    size = actionIconSizeUnits,
-                                    contentDescription = "Move up",
-                                    modifier = Modifier
-                                        .align(Alignment.CenterVertically)
-                                        .padding(horizontal = actionIconHorizontalPadding)
-                                        .rotate(180f)
-                                        .lightClickable(onClick = { onMoveUp(index) }),
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterVertically)
-                                        .padding(horizontal = actionIconHorizontalPadding)
-                                        .size(actionIconSize),
-                                )
-                            }
-
-                            if (index < session.exercises.size - 1) {
-                                LightIcon(
-                                    icon = LightIcons.ARROW_DOWN,
-                                    size = actionIconSizeUnits,
-                                    contentDescription = "Move down",
-                                    modifier = Modifier
-                                        .align(Alignment.CenterVertically)
-                                        .padding(horizontal = actionIconHorizontalPadding)
-                                        .lightClickable(onClick = { onMoveDown(index) }),
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterVertically)
-                                        .padding(horizontal = actionIconHorizontalPadding)
-                                        .size(actionIconSize),
-                                )
-                            }
-
-                            LightIcon(
-                                icon = LightIcons.TRASH,
-                                size = actionIconSizeUnits,
-                                contentDescription = "Delete exercise",
+                            Box(
                                 modifier = Modifier
-                                    .align(Alignment.CenterVertically)
-                                    .padding(horizontal = actionIconHorizontalPadding)
+                                    .size(width = actionTargetWidth, height = actionIconSize)
+                                    .let { m -> if (index > 0) m.lightClickable(onClick = { onMoveUp(index) }) else m },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (index > 0) {
+                                    LightIcon(
+                                        icon = LightIcons.ARROW_DOWN,
+                                        size = actionIconSizeUnits,
+                                        contentDescription = "Move up",
+                                        modifier = Modifier.rotate(180f),
+                                    )
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(width = actionTargetWidth, height = actionIconSize)
+                                    .let { m ->
+                                        if (index < session.exercises.size - 1) {
+                                            m.lightClickable(onClick = { onMoveDown(index) })
+                                        } else {
+                                            m
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (index < session.exercises.size - 1) {
+                                    LightIcon(
+                                        icon = LightIcons.ARROW_DOWN,
+                                        size = actionIconSizeUnits,
+                                        contentDescription = "Move down",
+                                    )
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(width = actionTargetWidth, height = actionIconSize)
                                     .lightClickable(onClick = { onDeleteExercise(index) }),
-                            )
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                LightIcon(
+                                    icon = LightIcons.TRASH,
+                                    size = actionIconSizeUnits,
+                                    contentDescription = "Delete exercise",
+                                )
+                            }
                         }
                     }
                 }
@@ -946,98 +973,6 @@ private fun ManageExercisesContent(
 }
 
 @Composable
-private fun ConfirmDeleteExerciseContent(
-    exerciseName: String,
-    onCancel: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        LightTopBar(
-            leftButton = LightBarButton.LightIcon(
-                icon = LightIcons.BACK,
-                onClick = onCancel,
-                contentDescription = "Cancel",
-            ),
-            center = LightTopBarCenter.Text("Delete exercise"),
-        )
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(32.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            LightText(
-                text = "Are you sure you want to delete $exerciseName and its logged sets? This cannot be undone.",
-                variant = LightTextVariant.Copy,
-            )
-        }
-
-        LightBottomBar(
-            items = listOf(
-                LightBarButton.LightIcon(
-                    icon = LightIcons.DENY,
-                    onClick = onCancel,
-                    contentDescription = "Cancel",
-                ),
-                LightBarButton.LightIcon(
-                    icon = LightIcons.ACCEPT,
-                    onClick = onConfirm,
-                    contentDescription = "Delete",
-                ),
-            ),
-        )
-    }
-}
-
-@Composable
-private fun ConfirmDeleteWorkoutContent(
-    onCancel: () -> Unit,
-    onConfirmAndNavigate: () -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        LightTopBar(
-            leftButton = LightBarButton.LightIcon(
-                icon = LightIcons.BACK,
-                onClick = onCancel,
-                contentDescription = "Cancel",
-            ),
-            center = LightTopBarCenter.Text("Delete workout"),
-        )
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(32.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            LightText(
-                text = "Are you sure you want to delete this workout? This cannot be undone.",
-                variant = LightTextVariant.Copy,
-            )
-        }
-
-        LightBottomBar(
-            items = listOf(
-                LightBarButton.LightIcon(
-                    icon = LightIcons.DENY,
-                    onClick = onCancel,
-                    contentDescription = "Cancel",
-                ),
-                LightBarButton.LightIcon(
-                    icon = LightIcons.ACCEPT,
-                    onClick = onConfirmAndNavigate,
-                    contentDescription = "Delete",
-                ),
-            ),
-        )
-    }
-}
-
-
-@Composable
 private fun SetRow(
     label: String,
     muted: Boolean,
@@ -1049,7 +984,7 @@ private fun SetRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp, horizontal = 10.dp),
+            .padding(start = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LightText(
@@ -1058,24 +993,36 @@ private fun SetRow(
             lighten = muted,
             modifier = Modifier
                 .weight(1f)
-                .lightClickable(onClick = onEdit),
+                .lightClickable(onClick = onEdit)
+                .padding(vertical = 4.dp),
         )
         if (showConfirm) {
-            LightIcon(
-                icon = LightIcons.ACCEPT,
-                size = 2f,
-                contentDescription = "Accept set from last time",
+            Box(
                 modifier = Modifier
-                    .padding(start = 12.dp, end = 20.dp)
-                    .lightClickable(onClick = onConfirm),
+                    .lightClickable(onClick = onConfirm)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                LightIcon(
+                    icon = LightIcons.ACCEPT,
+                    size = 2f,
+                    contentDescription = "Accept set from last time",
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .padding(start = 4.dp)
+                .lightClickable(onClick = onDelete)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            LightIcon(
+                icon = LightIcons.TRASH,
+                size = 2f,
+                contentDescription = "Delete set",
             )
         }
-        LightIcon(
-            icon = LightIcons.TRASH,
-            size = 2f,
-            contentDescription = "Delete set",
-            modifier = Modifier.lightClickable(onClick = onDelete),
-        )
     }
 }
 
@@ -1166,11 +1113,14 @@ internal fun setRowLabel(number: Int, set: WeightSet, unit: WeightUnit): String 
     return "Set $number: ${set.reps} reps @ $weightText"
 }
 
-private fun muscleGroupSummary(exercise: LoggedWeightExercise): String {
-    val primary = exercise.muscleGroup.name
-    return if (exercise.secondaryMuscleGroups.isEmpty()) primary
-    else "$primary, Also: ${exercise.secondaryMuscleGroups.joinToString(", ") { it.name }}"
-}
+internal fun shouldShowLoggedSectionHeader(sections: ExerciseSetSections): Boolean =
+    sections.logged.isNotEmpty() && sections.suggested.isNotEmpty()
+
+private fun muscleGroupSummary(exercise: LoggedWeightExercise): String =
+    formatMuscleGroupSummary(
+        primaryName = exercise.muscleGroup.name,
+        secondaryNames = exercise.secondaryMuscleGroups.map { it.name },
+    )
 
 internal fun newDraftWorkoutSession(
     id: String = UUID.randomUUID().toString(),

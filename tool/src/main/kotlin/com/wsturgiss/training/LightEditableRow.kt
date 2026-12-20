@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.thelightphone.sdk.ui.LightIcon
 import com.thelightphone.sdk.ui.LightIcons
 import com.thelightphone.sdk.ui.LightText
@@ -30,6 +31,7 @@ internal fun LightEditableRow(
     modifier: Modifier = Modifier,
     superscript: String? = null,
     subscript: String? = null,
+    lightenLabel: Boolean = false,
     editable: Boolean = true,
     onEdit: (() -> Unit)? = null,
 ) {
@@ -53,7 +55,7 @@ internal fun LightEditableRow(
                     modifier = Modifier.padding(bottom = CONTENT_SPACING_UNITS.gridUnitsAsDp()),
                 )
             }
-            LightText(text = label, variant = LightTextVariant.Copy)
+            LightText(text = label, variant = LightTextVariant.Copy, lighten = lightenLabel)
             if (subscript != null) {
                 LightText(
                     text = subscript,
@@ -68,7 +70,9 @@ internal fun LightEditableRow(
                 icon = LightIcons.PENCIL,
                 size = EDIT_ICON_SIZE_UNITS,
                 contentDescription = "Edit $label",
-                modifier = Modifier.lightClickable(onClick = onEdit ?: onClick),
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .lightClickable(onClick = onEdit ?: onClick),
             )
         }
     }

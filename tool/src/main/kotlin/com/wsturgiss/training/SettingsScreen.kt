@@ -17,6 +17,7 @@ import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightIcons
+import com.thelightphone.sdk.ui.LightScrollView
 import com.thelightphone.sdk.ui.LightText
 import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.LightTheme
@@ -85,7 +86,12 @@ private fun MenuContent(
             center = LightTopBarCenter.Text("Settings"),
         )
 
-        Column(modifier = Modifier.weight(1f)) {
+        LightScrollView(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(UiConstants.scrollViewPadding(vertical = 0.dp)),
+        ) {
             SettingsMenuRow(title = "Muscle Groups", onClick = onMuscleGroups)
             SettingsMenuRow(title = "Exercises", onClick = onExercises)
             if (UiConstants.INTERVAL_TRAINING_ENABLED) {
@@ -118,7 +124,7 @@ private fun SettingsMenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .let { if (enabled) it.lightClickable(onClick = onClick) else it }
-            .padding(horizontal = 32.dp, vertical = 16.dp),
+            .padding(vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -140,7 +146,11 @@ private fun SettingsMenuRow(
 
 @Composable
 internal fun EmptyListMessage(title: String, detail: String) {
-    Column(modifier = Modifier.fillMaxSize().padding(32.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = UiConstants.screenHorizontalMargin(), vertical = 24.dp),
+    ) {
         LightText(text = title, variant = LightTextVariant.Copy, lighten = true)
         LightText(
             text = detail,

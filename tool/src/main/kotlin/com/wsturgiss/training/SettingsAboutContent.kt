@@ -46,7 +46,8 @@ private fun AboutContent(onBack: () -> Unit) {
         LightScrollView(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .padding(UiConstants.scrollViewPadding(vertical = 0.dp)),
         ) {
             AboutRow(title = "Training", detail = aboutVersionLabel(BuildConfig.VERSION_NAME))
             AboutRow(title = "Contact", detail = ABOUT_CONTACT_EMAIL)
@@ -60,7 +61,7 @@ private fun AboutRow(title: String, detail: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 16.dp),
+            .padding(vertical = 16.dp),
     ) {
         LightText(text = title, variant = LightTextVariant.Copy)
         LightText(

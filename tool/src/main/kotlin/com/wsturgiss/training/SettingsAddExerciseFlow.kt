@@ -43,6 +43,7 @@ private fun SettingsScreen.openAddExercisePrimaryGroup(nameScreen: SubScreen<Boo
                 MuscleGroupSingleSelectContent(
                     muscleGroups = state.muscleGroups,
                     selectedId = state.draftPrimaryMuscleGroupId,
+                    doneLabel = "NEXT",
                     onBack = { primaryScreen.goBack(null) },
                     onSelect = viewModel::selectPrimaryMuscleGroup,
                     onDone = {
@@ -71,6 +72,7 @@ private fun SettingsScreen.openAddExerciseSecondaryGroups(primaryScreen: SubScre
                     muscleGroups = state.muscleGroups,
                     primaryMuscleGroupId = state.draftPrimaryMuscleGroupId,
                     selectedIds = state.draftSecondaryMuscleGroupIds,
+                    doneLabel = if (state.isDraftExerciseCardio()) "NEXT" else "DONE",
                     onBack = { secondaryScreen.goBack(null) },
                     onToggle = viewModel::toggleSecondaryMuscleGroup,
                     onDone = {
