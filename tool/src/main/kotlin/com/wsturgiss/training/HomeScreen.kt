@@ -236,37 +236,34 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeSc
 
 @Composable
 private fun PlanSummaryRow(summary: PlanSummary?, onClick: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .lightClickable(onClick = onClick)
-                .padding(horizontal = UiConstants.screenHorizontalMargin(), vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                if (summary == null) {
-                    LightText(text = "Set a weekly plan", variant = LightTextVariant.Detail, lighten = true)
-                } else {
-                    LightText(text = "Next: ${summary.nextSlot.name}", variant = LightTextVariant.Copy)
-                    LightText(
-                        text = "This week: ${summary.thisWeek.sessions}/${summary.plan.sessionsPerWeek}",
-                        variant = LightTextVariant.Detail,
-                        lighten = true,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .lightClickable(onClick = onClick)
+            .padding(horizontal = UiConstants.screenHorizontalMargin(), vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            if (summary == null) {
+                LightText(text = "Set a weekly plan", variant = LightTextVariant.Detail, lighten = true)
+            } else {
+                LightText(text = "Next: ${summary.nextSlot.name}", variant = LightTextVariant.Copy)
+                LightText(
+                    text = "This week: ${summary.thisWeek.sessions}/${summary.plan.sessionsPerWeek}",
+                    variant = LightTextVariant.Detail,
+                    lighten = true,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
-            LightIcon(
-                icon = LightIcons.ARROW_RIGHT,
-                size = 1.5f,
-                contentDescription = null,
-                modifier = Modifier
-                    .padding(start = 12.dp)
-                    .alpha(0.55f),
-            )
         }
-        LightDivider(modifier = Modifier.padding(horizontal = UiConstants.screenHorizontalMargin()))
+        LightIcon(
+            icon = LightIcons.ARROW_RIGHT,
+            size = 1.5f,
+            contentDescription = null,
+            modifier = Modifier
+                .padding(start = 12.dp)
+                .alpha(0.55f),
+        )
     }
 }
 

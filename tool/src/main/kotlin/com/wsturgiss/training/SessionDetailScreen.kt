@@ -631,10 +631,7 @@ private fun SessionOverviewContent(
                     }
 
                     session.exercises.forEachIndexed { exerciseIndex, exercise ->
-                        if (exerciseIndex > 0) {
-                            LightDivider(modifier = Modifier.padding(bottom = 16.dp))
-                        }
-                        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
                             Row(modifier = Modifier.fillMaxWidth()) {
                                 LightText(
                                     text = exercise.name,

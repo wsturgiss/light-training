@@ -432,12 +432,11 @@ private fun PlanOverviewContent(
                     )
                     val previousWeeks = summary.recentWeeks.drop(1)
                     if (previousWeeks.isNotEmpty()) {
-                        LightDivider(modifier = Modifier.padding(vertical = 16.dp))
                         LightText(
                             text = "Previous ${previousWeeks.size} weeks",
                             variant = LightTextVariant.Detail,
                             lighten = true,
-                            modifier = Modifier.padding(bottom = 4.dp),
+                            modifier = Modifier.padding(top = 20.dp, bottom = 4.dp),
                         )
                         previousWeeks.forEach { week ->
                             Row(
