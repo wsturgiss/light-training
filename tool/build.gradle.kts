@@ -411,7 +411,6 @@ val checkKotlinFileLength =
         // Each is capped at its existing size so it cannot grow further until split in a dedicated PR.
         grandfatheredFileLimits.set(
             mapOf(
-                "com/wsturgiss/training/SessionDetailScreen.kt" to 1281,
                 "com/wsturgiss/training/PlanScreen.kt" to 658,
                 "com/wsturgiss/training/CardioSessionDetailScreen.kt" to 536,
                 "com/wsturgiss/training/model/TrainingRepository.kt" to 525,
