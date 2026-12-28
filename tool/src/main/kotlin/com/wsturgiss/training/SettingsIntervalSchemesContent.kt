@@ -160,7 +160,7 @@ private fun IntervalSchemeListContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.DenseScrollPadding),
+                        .padding(UiConstants.denseScrollViewPadding()),
                 ) {
                     state.intervalSchemes.forEach { scheme ->
                         IntervalSchemeRow(

@@ -1,6 +1,7 @@
 package com.wsturgiss.training
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -67,7 +68,11 @@ internal fun SessionOverviewContent(
         Column(modifier = Modifier.weight(1f)) {
             if (session == null) {
                 if (!state.loading) {
-                    Column(modifier = Modifier.fillMaxSize().padding(32.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = UiConstants.screenHorizontalMargin(), vertical = 24.dp),
+                    ) {
                         LightText(
                             text = "This session couldn't be found.",
                             variant = LightTextVariant.Copy,
@@ -80,7 +85,7 @@ internal fun SessionOverviewContent(
                     scrollState = scrollState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.SpacedScrollPadding),
+                        .padding(UiConstants.scrollViewPadding()),
                 ) {
                     LightText(
                         text = session.date.format(detailDateFormatter),
@@ -98,7 +103,7 @@ internal fun SessionOverviewContent(
                     }
 
                     if (session.exercises.isEmpty()) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp)) {
                             LightText(
                                 text = "No exercises added yet",
                                 variant = LightTextVariant.Copy,
@@ -142,12 +147,14 @@ internal fun SessionOverviewContent(
                                 )
                             } else {
                                 if (sections.logged.isNotEmpty()) {
-                                    LightText(
-                                        text = "Logged",
-                                        variant = LightTextVariant.Detail,
-                                        lighten = true,
-                                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
-                                    )
+                                    if (shouldShowLoggedSectionHeader(sections)) {
+                                        LightText(
+                                            text = "Logged",
+                                            variant = LightTextVariant.Detail,
+                                            lighten = true,
+                                            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                                        )
+                                    }
                                     sections.logged.forEach { row ->
                                         val label = setRowLabel(row.displayNumber, row.set, state.weightUnit)
                                         SetRow(
@@ -224,11 +231,15 @@ internal fun SessionOverviewContent(
                     contentDescription = "Manage Session",
                 ),
             ) + listOfNotNull(
-                LightBarButton.LightIcon(
-                    icon = LightIcons.ACCEPT,
-                    onClick = onComplete,
-                    contentDescription = "Complete workout",
-                ).takeIf { session != null && !session.isCompleted },
+                if (session != null && !session.isCompleted) {
+                    acceptBarButton(
+                        ready = state.hasLoggedSets,
+                        contentDescription = "Complete workout",
+                        onClick = onComplete,
+                    )
+                } else {
+                    null
+                },
             ),
         )
     }
@@ -252,7 +263,7 @@ private fun SetRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp, horizontal = 10.dp),
+            .padding(start = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LightText(
@@ -261,23 +272,35 @@ private fun SetRow(
             lighten = muted,
             modifier = Modifier
                 .weight(1f)
-                .lightClickable(onClick = onEdit),
+                .lightClickable(onClick = onEdit)
+                .padding(vertical = 4.dp),
         )
         if (showConfirm) {
-            LightIcon(
-                icon = LightIcons.ACCEPT,
-                size = 2f,
-                contentDescription = "Accept set from last time",
+            Box(
                 modifier = Modifier
-                    .padding(start = 12.dp, end = 20.dp)
-                    .lightClickable(onClick = onConfirm),
+                    .lightClickable(onClick = onConfirm)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                LightIcon(
+                    icon = LightIcons.ACCEPT,
+                    size = 2f,
+                    contentDescription = "Accept set from last time",
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .padding(start = 4.dp)
+                .lightClickable(onClick = onDelete)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            LightIcon(
+                icon = LightIcons.TRASH,
+                size = 2f,
+                contentDescription = "Delete set",
             )
         }
-        LightIcon(
-            icon = LightIcons.TRASH,
-            size = 2f,
-            contentDescription = "Delete set",
-            modifier = Modifier.lightClickable(onClick = onDelete),
-        )
     }
 }

@@ -118,11 +118,14 @@ internal fun setRowLabel(number: Int, set: WeightSet, unit: WeightUnit): String 
     return "Set $number: ${set.reps} reps @ $weightText"
 }
 
-internal fun muscleGroupSummary(exercise: LoggedWeightExercise): String {
-    val primary = exercise.muscleGroup.name
-    return if (exercise.secondaryMuscleGroups.isEmpty()) primary
-    else "$primary, Also: ${exercise.secondaryMuscleGroups.joinToString(", ") { it.name }}"
-}
+internal fun shouldShowLoggedSectionHeader(sections: ExerciseSetSections): Boolean =
+    sections.logged.isNotEmpty() && sections.suggested.isNotEmpty()
+
+internal fun muscleGroupSummary(exercise: LoggedWeightExercise): String =
+    formatMuscleGroupSummary(
+        primaryName = exercise.muscleGroup.name,
+        secondaryNames = exercise.secondaryMuscleGroups.map { it.name },
+    )
 
 internal fun formatWeight(value: Double): String {
     val roundedTenths = (value * 10.0).roundToLong()
