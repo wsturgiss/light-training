@@ -1,5 +1,6 @@
 package com.wsturgiss.training.webhook
 
+import com.wsturgiss.training.withRefusingPort
 import java.net.InetAddress
 import java.net.ServerSocket
 import kotlin.concurrent.thread
@@ -89,9 +90,9 @@ class SessionWebhookClientTest {
 
     @Test
     fun `nothing listening is a transient failure`() {
-        val url = receive(200, mutableListOf())
-        stop()
-        assertIs<DeliveryOutcome.Transient>(SessionWebhookClient(url, null).post("{}"))
+        withRefusingPort { port ->
+            assertIs<DeliveryOutcome.Transient>(SessionWebhookClient("http://127.0.0.1:$port/hook", null).post("{}"))
+        }
     }
 
     @Test

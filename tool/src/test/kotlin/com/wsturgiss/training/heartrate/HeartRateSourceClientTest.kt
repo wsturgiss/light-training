@@ -1,6 +1,7 @@
 package com.wsturgiss.training.heartrate
 
 import com.wsturgiss.training.model.decodeZoneSeconds
+import com.wsturgiss.training.withRefusingPort
 import com.wsturgiss.training.model.encodeZoneSeconds
 import kotlinx.coroutines.runBlocking
 import java.net.InetAddress
@@ -162,16 +163,21 @@ class HeartRateSourceClientTest {
             ),
         )
         val client = HeartRateSourceClient(HeartRateConfig(host, "x"))
-        assertEquals(LiveResult.Failed(SourceFailure.Unauthorized), client.live())
+        assertEquals(LiveResult.Failed(SourceFailure.Unauthorized), client.live(), "401 on live")
         assertEquals(
             WindowResult.Failed(SourceFailure.Failed("The source answered 400: since must be before until")),
             client.heartRate(SessionWindow("s", 1, 2)),
+            "400 on range",
         )
-        stop()
-        server = null
-        val dead = HeartRateSourceClient(HeartRateConfig(host, "x"), connectTimeoutMs = 500)
-        assertEquals(LiveResult.Failed(SourceFailure.Unreachable), dead.live())
-        assertEquals(WindowResult.Failed(SourceFailure.Unreachable), dead.heartRate(SessionWindow("s", 1, 2)))
+        withRefusingPort { port ->
+            val dead = HeartRateSourceClient(HeartRateConfig("127.0.0.1:$port", "x"), connectTimeoutMs = 500)
+            assertEquals(LiveResult.Failed(SourceFailure.Unreachable), dead.live(), "live on a refusing port")
+            assertEquals(
+                WindowResult.Failed(SourceFailure.Unreachable),
+                dead.heartRate(SessionWindow("s", 1, 2)),
+                "range on a refusing port",
+            )
+        }
     }
 
     @Test
