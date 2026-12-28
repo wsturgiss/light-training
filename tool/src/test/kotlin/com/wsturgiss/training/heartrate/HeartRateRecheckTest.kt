@@ -7,12 +7,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+private const val SRC = "any-source"
+
 class HeartRateRecheckTest {
     private val window = SessionWindow("s", 1_000, 2_800)
-    private val summary = HeartRateSummary(WHOOP_POC_SOURCE, null, 1_000, 2_800, 132, 151, mapOf("Z2" to 1200), peak5sBpm = 158)
-    private val readings = WindowResult.Ok(summary, covered = true)
-    private val nothingWorn = WindowResult.Ok(null, covered = true)
-    private val noData = SessionHeartRate.NoData(WHOOP_POC_SOURCE, window.startUnix, window.endUnix)
+    private val summary = HeartRateSummary(SRC, null, 1_000, 2_800, 132, 151, mapOf("Z2" to 1200), peak5sBpm = 158)
+    private val readings = WindowResult.Ok(SRC, summary, covered = true)
+    private val nothingWorn = WindowResult.Ok(SRC, null, covered = true)
+    private val noData = SessionHeartRate.NoData(SRC, window.startUnix, window.endUnix)
     private val attached = SessionHeartRate.Attached(summary, auto = false)
 
     @Test
@@ -43,22 +45,25 @@ class HeartRateRecheckTest {
 
     @Test
     fun `not synced past the session leaves the stored value`() {
-        assertEquals(RecheckResult.NotSynced, recheckResult(noData, window, WindowResult.Ok(summary, covered = false)))
-        assertEquals(RecheckResult.NotSynced, recheckResult(null, window, WindowResult.Ok(null, covered = false)))
+        assertEquals(RecheckResult.NotSynced, recheckResult(noData, window, WindowResult.Ok(SRC, summary, covered = false)))
+        assertEquals(RecheckResult.NotSynced, recheckResult(null, window, WindowResult.Ok(SRC, null, covered = false)))
     }
 
     @Test
     fun `a failed read leaves the stored value`() {
         assertEquals(
-            RecheckResult.Failed(FetchResult.Unreachable),
-            recheckResult(noData, window, WindowResult.Failed(FetchResult.Unreachable)),
+            RecheckResult.Failed(SourceFailure.Unreachable),
+            recheckResult(noData, window, WindowResult.Failed(SourceFailure.Unreachable)),
         )
     }
 
     @Test
-    fun `declined is never rechecked`() {
-        assertFalse(canRecheck(SessionHeartRate.Declined))
-        assertEquals(RecheckResult.NotEligible, recheckResult(SessionHeartRate.Declined, window, readings))
+    fun `declined can be checked again by hand, and attaches what it finds`() {
+        assertTrue(canRecheck(SessionHeartRate.Declined))
+        assertEquals(
+            RecheckResult.Store(SessionHeartRate.Attached(summary, auto = true)),
+            recheckResult(SessionHeartRate.Declined, window, readings),
+        )
     }
 
     @Test

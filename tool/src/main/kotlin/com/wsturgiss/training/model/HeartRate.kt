@@ -2,18 +2,18 @@ package com.wsturgiss.training.model
 
 /**
  * Heart rate recorded during a session, whatever recorded it. Every source fills the same
- * fields: [source] names it (`whoop-poc` for the laptop API; a direct Bluetooth source would
- * use its own name), [sourceId] is that source's id for the period (whoop-poc: its workout id,
- * e.g. `2026-11-13-0733`), or null when the source has none.
+ * fields: [source] is the name the source gives itself in `light-hr/range@1` (e.g.
+ * `whoop-poc`), [sourceId] is that source's id for the period, or null when it has none
+ * (always null for summaries read from `/v1/hr/range`).
  */
 data class HeartRateSummary(
     val source: String,
     val sourceId: String?,
     val startUnix: Long,
     val endUnix: Long,
-    /** Mean over the worn minutes in [startUnix, endUnix] (whoop-poc: of its 1-minute means). */
+    /** Mean heart rate over [startUnix, endUnix) (whoop-poc: of its worn 1-minute means). */
     val avgBpm: Int,
-    /** The highest 1-minute mean. */
+    /** The highest heart rate (whoop-poc: the highest 1-minute mean). */
     val maxBpm: Int,
     /** Seconds per zone, keyed "Z0" (below Z1) to "Z5"; zones with no time may be absent. */
     val zoneSeconds: Map<String, Int>,
@@ -32,8 +32,8 @@ sealed interface SessionHeartRate {
     data object Declined : SessionHeartRate
 
     /**
-     * [source] holds data past the session's end but recorded nothing worn during it (strap off,
-     * or before the strap was in use). Final, like [Declined], but decided by auto-match.
+     * [source] has stored everything past the session's end but recorded nothing during it
+     * (strap off, or before the strap was in use). Final, like [Declined], but decided by auto-match.
      */
     data class NoData(val source: String, val startUnix: Long, val endUnix: Long) : SessionHeartRate
 }

@@ -15,7 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
-import com.thelightphone.sdk.LightQrCodeScanner
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
@@ -36,7 +35,6 @@ import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.wsturgiss.training.webhook.SessionWebhook
 import com.wsturgiss.training.webhook.SessionWebhookClient
-import com.wsturgiss.training.webhook.SessionWebhookQr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,7 +48,7 @@ import java.time.format.DateTimeFormatter
 
 private val statusTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, h:mm a")
 
-/** Which sub-screen of the coach webhook settings is shown. */
+/** Which sub-screen of the webhook settings is shown. */
 sealed class SessionWebhookMode {
     data object Overview : SessionWebhookMode()
     data object EditUrl : SessionWebhookMode()
@@ -58,27 +56,22 @@ sealed class SessionWebhookMode {
     /** Always opens empty: the stored token is never read back into the UI. */
     data object EditToken : SessionWebhookMode()
     data object ConfirmRemove : SessionWebhookMode()
-
-    /** Camera preview from the SDK's QR scanner. */
-    data object ScanQr : SessionWebhookMode()
-
-    /** What a scanned code would save, shown before anything is saved. */
-    data class ConfirmScan(val url: String, val token: String?) : SessionWebhookMode()
 }
 
 data class SessionWebhookUiState(
     val mode: SessionWebhookMode = SessionWebhookMode.Overview,
     val url: String = "",
+    val enabled: Boolean = false,
     val hasToken: Boolean = false,
     val lastResult: String? = null,
     val lastResultAt: Long? = null,
     val errorModal: String? = null,
 ) {
-    val isActive: Boolean get() = url.isNotBlank()
+    val isActive: Boolean get() = enabled && url.isNotBlank()
 }
 
 /**
- * Holds the screen's [lightContext]: saving the URL reschedules the webhook's background job,
+ * Holds the screen's [lightContext]: saving the URL or switching sending on or off reschedules the webhook's background job,
  * which needs it. Safe to hold, since a [LightScreen]'s ViewModel lives exactly as long as the
  * screen does.
  */
@@ -95,7 +88,12 @@ class SessionWebhookViewModel(
         viewModelScope.launch {
             SessionWebhook.status(lightContext.dataStore).collect { status ->
                 _uiState.update {
-                    it.copy(url = status.config.url, lastResult = status.lastResult, lastResultAt = status.lastResultAt)
+                    it.copy(
+                        url = status.config.url,
+                        enabled = status.config.enabled,
+                        lastResult = status.lastResult,
+                        lastResultAt = status.lastResultAt,
+                    )
                 }
             }
         }
@@ -117,7 +115,7 @@ class SessionWebhookViewModel(
 
     fun backToOverview() = _uiState.update { it.copy(mode = SessionWebhookMode.Overview) }
 
-    /** Blank turns the webhook off but keeps the token, so it can be switched back on. */
+    /** Blank clears the URL and switches sending off, but keeps the token. */
     fun submitUrl(raw: CharSequence) {
         val url = raw.toString().trim()
         if (url.isNotEmpty()) {
@@ -148,37 +146,18 @@ class SessionWebhookViewModel(
         }
     }
 
-    fun sendNow() {
-        viewModelScope.launch { SessionWebhook.requestSend(lightContext) }
-    }
-
-    fun startScan() = _uiState.update { it.copy(mode = SessionWebhookMode.ScanQr) }
-
-    fun onQrScanned(raw: String) {
-        when (val result = SessionWebhookQr.parse(raw)) {
-            is SessionWebhookQr.ParseResult.Success -> _uiState.update {
-                it.copy(mode = SessionWebhookMode.ConfirmScan(result.config.url, result.config.token))
-            }
-            is SessionWebhookQr.ParseResult.Failure -> _uiState.update {
-                it.copy(mode = SessionWebhookMode.Overview, errorModal = result.reason)
-            }
-        }
-    }
-
-    /** Saves the scanned URL and token together. A code without a token removes the stored one:
-     * the code describes the whole configuration, and the confirmation screen says so. */
-    fun confirmScan() {
-        val scan = _uiState.value.mode as? SessionWebhookMode.ConfirmScan ?: return
-        SessionWebhookClient.validateUrl(scan.url)?.let { problem ->
-            _uiState.update { it.copy(mode = SessionWebhookMode.Overview, errorModal = problem) }
+    /** Needs a URL first; switching on without one asks for it. */
+    fun toggleEnabled() {
+        val state = _uiState.value
+        if (state.url.isBlank()) {
+            _uiState.update { it.copy(errorModal = "Set the webhook URL first.") }
             return
         }
-        _uiState.update { it.copy(mode = SessionWebhookMode.Overview) }
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { tokenStore.write(scan.token) }
-            refreshHasToken()
-            SessionWebhook.saveUrl(lightContext, scan.url)
-        }
+        viewModelScope.launch { SessionWebhook.setEnabled(lightContext, !state.enabled) }
+    }
+
+    fun sendNow() {
+        viewModelScope.launch { SessionWebhook.requestSend(lightContext) }
     }
 
     fun dismissError() = _uiState.update { it.copy(errorModal = null) }
@@ -214,24 +193,9 @@ class SessionWebhookScreen(
                         onBack = { goBack(Unit) },
                         onEditUrl = viewModel::startEditUrl,
                         onEditToken = viewModel::startEditToken,
-                        onScan = viewModel::startScan,
+                        onToggleEnabled = viewModel::toggleEnabled,
                         onSendNow = viewModel::sendNow,
                         onRemove = viewModel::startRemove,
-                    )
-
-                    SessionWebhookMode.ScanQr -> LightQrCodeScanner(
-                        title = "Scan webhook code",
-                        onScanned = viewModel::onQrScanned,
-                        onBack = viewModel::backToOverview,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    is SessionWebhookMode.ConfirmScan -> ConfirmScanContent(
-                        url = mode.url,
-                        token = mode.token,
-                        hasStoredToken = state.hasToken,
-                        onCancel = viewModel::backToOverview,
-                        onConfirm = viewModel::confirmScan,
                     )
 
                     SessionWebhookMode.EditUrl -> LightTextInputEditor(
@@ -276,7 +240,7 @@ private fun OverviewContent(
     onBack: () -> Unit,
     onEditUrl: () -> Unit,
     onEditToken: () -> Unit,
-    onScan: () -> Unit,
+    onToggleEnabled: () -> Unit,
     onSendNow: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -287,19 +251,25 @@ private fun OverviewContent(
                 onClick = onBack,
                 contentDescription = "Back",
             ),
-            center = LightTopBarCenter.Text("Coach Webhook"),
+            center = LightTopBarCenter.Text("Webhook"),
         )
 
         Column(modifier = Modifier.weight(1f)) {
             LightScrollView(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(UiConstants.SpacedScrollPadding),
+                    .padding(UiConstants.scrollViewPadding()),
             ) {
                 LightEditableRow(
                     label = "URL",
-                    subscript = state.url.ifBlank { "Not set - the webhook is off" },
+                    subscript = state.url.ifBlank { "Not set" },
                     onClick = onEditUrl,
+                )
+                LightEditableRow(
+                    label = "Send completed workouts",
+                    subscript = if (state.enabled && state.url.isNotBlank()) "On" else "Off",
+                    onClick = onToggleEnabled,
+                    editable = false,
                 )
                 LightEditableRow(
                     label = "Bearer token",
@@ -316,99 +286,31 @@ private fun OverviewContent(
         }
 
         LightBottomBar(
-            items = listOf(
+            items = listOfNotNull(
                 LightBarButton.LightIcon(
-                    icon = LightIcons.CAMERA,
-                    onClick = onScan,
-                    contentDescription = "Scan QR code",
-                ),
-            ) + if (state.isActive) {
-                listOf(
-                    LightBarButton.LightIcon(
-                        icon = LightIcons.SEND,
-                        onClick = onSendNow,
-                        contentDescription = "Send pending now",
-                    ),
-                    LightBarButton.LightIcon(
-                        icon = LightIcons.TRASH,
-                        onClick = onRemove,
-                        contentDescription = "Remove webhook",
-                    ),
-                )
-            } else {
-                emptyList()
-            },
-        )
-    }
-}
-
-@Composable
-private fun ConfirmScanContent(
-    url: String,
-    token: String?,
-    hasStoredToken: Boolean,
-    onCancel: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    val tokenText = when {
-        token != null -> SessionWebhookQr.maskToken(token)
-        hasStoredToken -> "None - the saved token will be removed"
-        else -> "None"
-    }
-    Column(modifier = Modifier.fillMaxSize()) {
-        LightTopBar(
-            leftButton = LightBarButton.LightIcon(
-                icon = LightIcons.BACK,
-                onClick = onCancel,
-                contentDescription = "Cancel",
-            ),
-            center = LightTopBarCenter.Text("Use this webhook?"),
-        )
-
-        Column(modifier = Modifier.weight(1f)) {
-            LightScrollView(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(UiConstants.SpacedScrollPadding),
-            ) {
-                LightText(text = "URL", variant = LightTextVariant.Fine, lighten = true)
-                LightText(
-                    text = url,
-                    variant = LightTextVariant.Copy,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 20.dp),
-                )
-                LightText(text = "Bearer token", variant = LightTextVariant.Fine, lighten = true)
-                LightText(
-                    text = tokenText,
-                    variant = LightTextVariant.Copy,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-        }
-
-        LightBottomBar(
-            items = listOf(
+                    icon = LightIcons.SEND,
+                    onClick = onSendNow,
+                    contentDescription = "Send pending now",
+                ).takeIf { state.isActive },
                 LightBarButton.LightIcon(
-                    icon = LightIcons.DENY,
-                    onClick = onCancel,
-                    contentDescription = "Cancel",
-                ),
-                LightBarButton.LightIcon(
-                    icon = LightIcons.ACCEPT,
-                    onClick = onConfirm,
-                    contentDescription = "Save",
-                ),
+                    icon = LightIcons.TRASH,
+                    onClick = onRemove,
+                    contentDescription = "Remove webhook",
+                ).takeIf { state.url.isNotBlank() },
             ),
         )
     }
 }
 
 private fun statusText(state: SessionWebhookUiState): String {
-    if (!state.isActive) {
-        return "Set a URL to send each workout to your coach when you complete it."
+    if (state.url.isBlank()) {
+        return "Set an https URL to POST each workout there as JSON when you complete it (see WEBHOOK.md)."
     }
-    val last = state.lastResult ?: return "Nothing sent yet. Workouts go out when you complete them, " +
-        "or 45 minutes after your last edit."
+    if (!state.enabled) {
+        return "Off. Nothing is sent. Switching it on sends workouts you complete from then on, not earlier ones."
+    }
+    val last = state.lastResult ?: return "Nothing sent yet. Strength workouts go out when you complete them, " +
+        "cardio when you save it. Offline sends are retried."
     val at = state.lastResultAt?.let {
         Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(statusTimeFormatter)
     }
@@ -438,7 +340,7 @@ private fun ConfirmRemoveContent(
             contentAlignment = Alignment.Center,
         ) {
             LightText(
-                text = "Remove the webhook URL and token? Workouts will stop being sent to your coach.",
+                text = "Remove the webhook URL and token? Workouts will stop being sent.",
                 variant = LightTextVariant.Copy,
             )
         }

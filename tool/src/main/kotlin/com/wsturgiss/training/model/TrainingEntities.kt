@@ -32,6 +32,11 @@ internal data class WorkoutSessionEntity(
     @ColumnInfo(name = "created_at", defaultValue = "0") val createdAt: Long = 0,
     @ColumnInfo(name = "updated_at", defaultValue = "0") val updatedAt: Long = 0,
     @ColumnInfo(name = "completed_at") val completedAt: Long? = null,
+    /** Epoch millis of the last successful webhook delivery; null if never sent. */
+    @ColumnInfo(name = "last_sent_at") val lastSentAt: Long? = null,
+    /** The version that last successful delivery carried. The session has unsent changes
+     * whenever this differs from its current version; see SessionWebhookTrigger. */
+    @ColumnInfo(name = "sent_updated_at") val sentUpdatedAt: Long? = null,
 )
 
 @Entity(tableName = "logged_exercises")
@@ -84,6 +89,11 @@ internal data class CardioSessionEntity(
     @ColumnInfo(name = "created_at", defaultValue = "0") val createdAt: Long = 0,
     @ColumnInfo(name = "updated_at", defaultValue = "0") val updatedAt: Long = 0,
     @ColumnInfo(name = "completed_at") val completedAt: Long? = null,
+    /** Epoch millis of the last successful webhook delivery; null if never sent. */
+    @ColumnInfo(name = "last_sent_at") val lastSentAt: Long? = null,
+    /** The version that last successful delivery carried. The session has unsent changes
+     * whenever this differs from its current version; see SessionWebhookTrigger. */
+    @ColumnInfo(name = "sent_updated_at") val sentUpdatedAt: Long? = null,
 )
 
 internal data class WorkoutSessionWithExercises(
@@ -94,4 +104,37 @@ internal data class WorkoutSessionWithExercises(
         entityColumn = "session_id",
     )
     val exercises: List<LoggedWeightExerciseWithSets>,
+)
+
+/** The columns the webhook needs to decide whether a session is due to be sent. */
+internal data class DeliveryStateRow(
+    val id: String,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "completed_at") val completedAt: Long?,
+    @ColumnInfo(name = "sent_updated_at") val sentUpdatedAt: Long?,
+    @ColumnInfo(name = "last_sent_at") val lastSentAt: Long?,
+    /** session_heart_rate.updated_at; always null for strength sessions. */
+    @ColumnInfo(name = "heart_rate_updated_at") val heartRateUpdatedAt: Long?,
+)
+
+/**
+ * A session's heart rate, keyed by the session's id. Only cardio sessions get one. [status] is
+ * AUTO or MANUAL (attached), NO_DATA (the source recorded nothing), or DECLINED (the user said
+ * the session has none); see [SessionHeartRate]. [updatedAt] is when the row last changed; the
+ * webhook treats it as a new version of the session.
+ */
+@Entity(tableName = "session_heart_rate")
+internal data class SessionHeartRateEntity(
+    @PrimaryKey @ColumnInfo(name = "session_id") val sessionId: String,
+    val status: String,
+    val source: String?,
+    @ColumnInfo(name = "source_id") val sourceId: String?,
+    @ColumnInfo(name = "start_unix") val startUnix: Long?,
+    @ColumnInfo(name = "end_unix") val endUnix: Long?,
+    @ColumnInfo(name = "avg_bpm") val avgBpm: Int?,
+    @ColumnInfo(name = "max_bpm") val maxBpm: Int?,
+    /** Seconds per zone, "Z0=0,Z1=180,..." (see encodeZoneSeconds). */
+    @ColumnInfo(name = "zone_seconds") val zoneSeconds: String?,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "peak_5s_bpm") val peak5sBpm: Int? = null,
 )

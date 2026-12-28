@@ -19,10 +19,8 @@ class HeartRateFormattingTest {
     }
 
     @Test
-    fun `period title and detail in local time`() {
-        val p = HrPeriod("2026-11-13-0733", 1_794_573_180, 1_794_573_780, 140, 156, emptyMap())
-        assertEquals("Fri Nov 13 · 07:33–07:43 (10 min)", periodTitle(p, ny))
-        assertEquals("avg 140 · max 156 bpm", periodDetail(p))
+    fun `time span in local time`() {
+        assertEquals("07:33–07:43 (10 min)", timeSpan(1_794_573_180, 1_794_573_780, ny))
     }
 
     @Test
@@ -32,7 +30,7 @@ class HeartRateFormattingTest {
 
     @Test
     fun `source line names the source, id and how it was matched`() {
-        assertEquals("Whoop via whoop-poc · 2026-11-13-0733 · matched automatically", sourceLine(SessionHeartRate.Attached(summary, true)))
+        assertEquals("whoop-poc · 2026-11-13-0733 · matched automatically", sourceLine(SessionHeartRate.Attached(summary, true)))
         val ble = summary.copy(source = "ble-strap", sourceId = null)
         assertEquals("ble-strap · picked by hand", sourceLine(SessionHeartRate.Attached(ble, false)))
     }

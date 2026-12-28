@@ -1,7 +1,6 @@
 package com.wsturgiss.training.webhook
 
 import com.wsturgiss.training.heartrate.SessionWindow
-import com.wsturgiss.training.heartrate.WHOOP_POC_SOURCE
 import com.wsturgiss.training.heartrate.cardioWindow
 import com.wsturgiss.training.model.CardioSession
 import com.wsturgiss.training.model.HeartRateSummary
@@ -21,7 +20,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * Heart rate in the coach webhook: the `heartRate` object's exact shape for every status, the
+ * Heart rate in the webhook: the `heartRate` object's exact shape for every status, the
  * `deliveryType` / `previouslySentAt` fields, and the flow from a "pending" send to an "update"
  * once the heart rate is recorded.
  */
@@ -42,7 +41,7 @@ class SessionWebhookHeartRateTest {
     )
     private val window: SessionWindow = cardioWindow(elliptical)!!
     private val summary = HeartRateSummary(
-        WHOOP_POC_SOURCE, null, window.startUnix, window.endUnix, 132, 151,
+        "whoop-poc", null, window.startUnix, window.endUnix, 132, 151,
         mapOf("Z0" to 120, "Z1" to 180, "Z2" to 900, "Z3" to 600), peak5sBpm = 158,
     )
 
@@ -81,20 +80,28 @@ class SessionWebhookHeartRateTest {
 
     @Test
     fun `no heart rate yet with a source set up is pending, not final`() {
-        val hr = heartRate(WebhookHeartRateJson.from(null, null, window, sourceConfigured = true))
+        val hr = heartRate(WebhookHeartRateJson.from(null, null, window, sourceConfigured = true, pendingSource = "chest-strap-bridge"))
         assertEquals(allKeys, hr.keys)
         assertEquals("pending", hr["status"]!!.jsonPrimitive.content)
         assertFalse(hr["final"]!!.jsonPrimitive.boolean)
         assertFalse(hr["covered"]!!.jsonPrimitive.boolean)
-        assertEquals("whoop-poc", hr["source"]!!.jsonPrimitive.content)
+        assertEquals("chest-strap-bridge", hr["source"]!!.jsonPrimitive.content)
         assertEquals("2026-11-22T19:00:00.000Z", hr["windowStart"]!!.jsonPrimitive.content)
         listOf("avgBpm", "maxBpm", "peak5sBpm", "zoneSeconds", "matched", "updatedAt").forEach { assertEquals(JsonNull, hr[it], it) }
     }
 
     @Test
+    fun `a live-only source reports stored heart rate as unavailable, not pending`() {
+        // HeartRateRepository records a 404 from /v1/hr/range; storedHeartRateAvailable is then false.
+        val hr = WebhookHeartRateJson.from(null, null, window, sourceConfigured = false, pendingSource = "live-only-bridge")
+        assertEquals("unavailable", hr.status)
+        assertTrue(hr.final)
+    }
+
+    @Test
     fun `final states without numbers - none, declined, unavailable`() {
         val none = heartRate(
-            WebhookHeartRateJson.from(SessionHeartRate.NoData(WHOOP_POC_SOURCE, window.startUnix, window.endUnix), saved, window, true),
+            WebhookHeartRateJson.from(SessionHeartRate.NoData("whoop-poc", window.startUnix, window.endUnix), saved, window, true),
         )
         assertEquals("none", none["status"]!!.jsonPrimitive.content)
         assertTrue(none["final"]!!.jsonPrimitive.boolean)
@@ -147,17 +154,17 @@ class SessionWebhookHeartRateTest {
 
         // 1. Saved and sent at once, heart rate pending.
         val atSave = DeliveryState(elliptical.id, SessionKind.CARDIO, lastEditedAt = saved, completedAt = saved, sentEditedAt = null)
-        assertTrue(SessionWebhookTrigger.isDue(atSave, saved, activeSince))
+        assertTrue(SessionWebhookTrigger.isDue(atSave, activeSince))
         assertFalse(SessionWebhookTrigger.isUpdate(atSave, activeSince))
         val afterSend = atSave.copy(sentEditedAt = saved, lastSentAt = sentAt)
-        assertFalse(SessionWebhookTrigger.isDue(afterSend, sentAt + 60_000, activeSince))
+        assertFalse(SessionWebhookTrigger.isDue(afterSend, activeSince))
 
-        // 2. An hour later Whoop has synced and auto-match records the heart rate.
+        // 2. An hour later the source has the heart rate and auto-match records it.
         val recordedAt = saved + 3_600_000
         val version = sessionVersion(elliptical.updatedAt, recordedAt)
         assertEquals(recordedAt, version)
         val withHr = afterSend.copy(lastEditedAt = version, sessionEditedAt = elliptical.updatedAt)
-        assertTrue(SessionWebhookTrigger.isDue(withHr, recordedAt, activeSince))
+        assertTrue(SessionWebhookTrigger.isDue(withHr, activeSince))
         assertTrue(SessionWebhookTrigger.isUpdate(withHr, activeSince))
 
         // 3. The update: same sessionId, deliveryType "update", lastEditedAt moved, heart rate final.
@@ -185,7 +192,7 @@ class SessionWebhookHeartRateTest {
             lastEditedAt = sessionVersion(saved, recordedAt), sessionEditedAt = saved,
             completedAt = saved, sentEditedAt = null, lastSentAt = null,
         )
-        assertFalse(SessionWebhookTrigger.isDue(old, recordedAt, activeSince))
+        assertFalse(SessionWebhookTrigger.isDue(old, activeSince))
     }
 
     @Test

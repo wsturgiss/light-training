@@ -1,7 +1,6 @@
 package com.wsturgiss.training.webhook
 
 import com.wsturgiss.training.heartrate.SessionWindow
-import com.wsturgiss.training.heartrate.WHOOP_POC_SOURCE
 import com.wsturgiss.training.heartrate.isReadable
 import com.wsturgiss.training.model.CardioSession
 import com.wsturgiss.training.model.HEART_RATE_ZONES
@@ -15,7 +14,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
- * The body POSTed to the coach webhook: one session per request.
+ * The body POSTed to the webhook: one session per request. Documented in tool/WEBHOOK.md.
  *
  * Receivers should upsert by [sessionId]. A session is sent again whenever it changes (including
  * when its heart rate arrives), and retries mean the same version can arrive more than once, so
@@ -32,8 +31,8 @@ internal data class SessionWebhookPayload(
     val schemaVersion: Int = SCHEMA_VERSION,
     val sessionId: String,
     val lastEditedAt: String,
-    /** Null while a strength session is still in progress -- i.e. it went out through the idle
-     * fallback rather than the "Complete workout" button. */
+    /** When the session was completed. Only completed sessions are sent, so it is always set;
+     * kept nullable because schemaVersion 1 allows null. */
     val completedAt: String?,
     val session: SessionJson,
     /** "new" the first time the receiver gets this session, "update" once it has accepted an
@@ -85,7 +84,7 @@ internal data class SessionWebhookPayload(
         /**
          * [exerciseName] is resolved by the caller, as for the backup export, so the receiver
          * never has to look up an exercise id it can't resolve. [version] is the session's
-         * version (TrainingRepository.sessionVersion), which is later than its `updatedAt` when
+         * version (sessionVersion), which is later than its `updatedAt` when
          * heart rate arrived after the last edit. [previouslySentAt] is when the receiver last
          * accepted the session, or null if it never has.
          */
@@ -152,9 +151,8 @@ internal data class ExerciseJson(
     val muscleGroup: String,
     val secondaryMuscleGroups: List<String>,
     /**
-     * Every set, in order. Unlike the backup export this includes SUGGESTED sets (templates
-     * copied from an earlier workout, not yet done), labelled by [SetJson.status], because a
-     * coach reviewing an unfinished session wants to see what was planned as well as done.
+     * Every set, in order, labelled by [SetJson.status]. Completing a workout drops its
+     * SUGGESTED sets, so a sent session normally has LOGGED sets only.
      */
     val sets: List<SetJson>,
 )
@@ -195,18 +193,19 @@ internal data class WebhookHeartRateJson(
     /** The source held data past the session's end when the values were read, so a later sync
      * can't change them. True for [STATUS_ATTACHED] and [STATUS_NONE]. */
     val covered: Boolean,
-    /** Who measured it, e.g. "whoop-poc"; for [STATUS_PENDING], the source being waited on. */
+    /** The source's own name, e.g. "whoop-poc"; for [STATUS_PENDING], the source being waited on
+     * (null until it has answered once). */
     val source: String?,
-    /** The source's id for the period (whoop-poc: a workout id when picked from its workouts). */
+    /** The source's id for the period; null for heart rate read from `/v1/hr/range`. */
     val sourceId: String?,
     /** "auto" or "manual", for [STATUS_ATTACHED]. */
     val matched: String?,
     /** The span the numbers cover (for [STATUS_PENDING], the span that will be read). */
     val windowStart: String?,
     val windowEnd: String?,
-    /** Mean of the worn 1-minute means. */
+    /** Mean heart rate over the window. */
     val avgBpm: Int?,
-    /** Highest 1-minute mean. */
+    /** Highest heart rate over the window (whoop-poc: highest 1-minute mean). */
     val maxBpm: Int?,
     /** Highest 5-second average of the per-second readings. */
     val peak5sBpm: Int?,
@@ -225,14 +224,16 @@ internal data class WebhookHeartRateJson(
         /**
          * [heartRate] and [updatedAt] are the session's stored heart rate and when it changed,
          * or null if none has been decided. A session with none is [STATUS_PENDING] while a
-         * source is set up ([sourceConfigured]) and the session has a [window] to read, since
-         * auto-match keeps trying it; otherwise [STATUS_UNAVAILABLE].
+         * source that serves stored heart rate is set up ([sourceConfigured]) and the session has
+         * a [window] to read, since auto-match keeps trying it; otherwise [STATUS_UNAVAILABLE].
+         * [pendingSource] is the source's last known name.
          */
         fun from(
             heartRate: SessionHeartRate?,
             updatedAt: Long?,
             window: SessionWindow?,
             sourceConfigured: Boolean,
+            pendingSource: String? = null,
         ): WebhookHeartRateJson {
             val changed = updatedAt?.let(SessionWebhookPayload::isoTimestamp)
             return when (heartRate) {
@@ -254,7 +255,7 @@ internal data class WebhookHeartRateJson(
                 SessionHeartRate.Declined -> empty(STATUS_DECLINED, final = true, covered = false).copy(updatedAt = changed)
                 null -> if (sourceConfigured && window != null && isReadable(window)) {
                     empty(STATUS_PENDING, final = false, covered = false).copy(
-                        source = WHOOP_POC_SOURCE,
+                        source = pendingSource,
                         windowStart = unixIso(window.startUnix), windowEnd = unixIso(window.endUnix),
                     )
                 } else {

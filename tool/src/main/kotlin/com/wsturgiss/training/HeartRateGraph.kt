@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -27,12 +26,10 @@ import com.thelightphone.sdk.ui.LightThemeTokens
 import com.wsturgiss.training.heartrate.GraphAxis
 import com.wsturgiss.training.heartrate.GraphScale
 import com.wsturgiss.training.heartrate.HrPoint
-import com.wsturgiss.training.heartrate.ZoneThreshold
 import com.wsturgiss.training.heartrate.clockTime
 import com.wsturgiss.training.heartrate.graphAxis
 import com.wsturgiss.training.heartrate.graphSegments
 import com.wsturgiss.training.heartrate.graphTicks
-import com.wsturgiss.training.heartrate.zonesInRange
 import java.time.ZoneId
 
 private val GRAPH_HEIGHT = 180.dp
@@ -40,29 +37,23 @@ private val GRAPH_HEIGHT = 180.dp
 /** Space above and below the plot, so the top and bottom labels aren't cut off. */
 private val PLOT_PADDING = 10.dp
 private val Y_LABEL_WIDTH = 44.dp
-private val ZONE_LABEL_WIDTH = 30.dp
 private val LINE_WIDTH = 3.dp
-private val ZONE_LINE_WIDTH = 1.dp
 
 /**
  * Heart rate over [startUnix, endUnix] as a line, broken where the strap was off. The y labels
- * are ticks from [graphTicks]; [zones] within the axis are dashed lines labelled at the right.
- * The x labels are the window's start and end clock times.
+ * are ticks from [graphTicks]; the x labels are the window's start and end clock times.
  */
 @Composable
 internal fun HeartRateGraph(
     points: List<HrPoint>,
-    zones: List<ZoneThreshold>,
     startUnix: Long,
     endUnix: Long,
     zone: ZoneId,
     modifier: Modifier = Modifier,
 ) {
     val axis = graphAxis(points) ?: return
-    val shownZones = zonesInRange(zones, axis)
     val line = LightThemeTokens.colors.content
     val secondary = LightThemeTokens.colors.contentSecondary
-    val zoneGutter = if (shownZones.isEmpty()) 0.dp else ZONE_LABEL_WIDTH
     Column(modifier = modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth().height(GRAPH_HEIGHT)) {
             AxisLabels(
@@ -75,11 +66,6 @@ internal fun HeartRateGraph(
                 val stroke = LINE_WIDTH.toPx()
                 val scale = GraphScale(startUnix, endUnix, axis, size.width, size.height)
                 drawLine(secondary, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1.dp.toPx())
-                val dashes = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
-                for (z in shownZones) {
-                    val y = scale.y(z.bpm.toDouble())
-                    drawLine(secondary, Offset(0f, y), Offset(size.width, y), strokeWidth = ZONE_LINE_WIDTH.toPx(), pathEffect = dashes)
-                }
                 for (segment in graphSegments(points)) {
                     if (segment.size == 1) {
                         val p = segment.single()
@@ -93,17 +79,9 @@ internal fun HeartRateGraph(
                     drawPath(path, line, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
             }
-            if (shownZones.isNotEmpty()) {
-                AxisLabels(
-                    labels = shownZones.map { it.name to it.bpm },
-                    axis = axis,
-                    alignEnd = false,
-                    modifier = Modifier.width(zoneGutter).fillMaxHeight().padding(start = 4.dp),
-                )
-            }
         }
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = Y_LABEL_WIDTH, end = zoneGutter, top = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = Y_LABEL_WIDTH, top = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             LightText(text = clockTime(startUnix, zone), variant = LightTextVariant.Fine, lighten = true)

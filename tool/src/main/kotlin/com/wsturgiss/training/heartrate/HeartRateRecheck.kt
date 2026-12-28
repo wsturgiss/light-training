@@ -4,24 +4,27 @@ import com.wsturgiss.training.model.SessionHeartRate
 
 /** What reading a session's own window again means for its stored heart rate. */
 sealed interface RecheckResult {
-    /** The session is [SessionHeartRate.Declined] or [SessionHeartRate.Attached]; it isn't read again. */
+    /** The session already has heart rate attached; it isn't read again. */
     data object NotEligible : RecheckResult
 
-    /** Store [value] and send the coach webhook its update. */
+    /** Store [value] and send the webhook its update. */
     data class Store(val value: SessionHeartRate) : RecheckResult
 
-    /** The source has synced past the session and still recorded nothing; the stored value already says so. */
+    /** The source has stored everything past the session and still recorded nothing; the stored value already says so. */
     data object Unchanged : RecheckResult
 
-    /** The source hasn't synced past the session yet; the stored value stays. */
+    /** The source hasn't stored everything past the session yet; the stored value stays. */
     data object NotSynced : RecheckResult
 
     /** The read failed; the stored value stays. */
-    data class Failed(val result: FetchResult) : RecheckResult
+    data class Failed(val failure: SourceFailure) : RecheckResult
 }
 
-/** Whether a session's own window may be read again: no heart rate yet, or none recorded. */
-fun canRecheck(current: SessionHeartRate?): Boolean = current == null || current is SessionHeartRate.NoData
+/**
+ * Whether "Check again" may read a session's own window: anything but attached heart rate.
+ * A declined session can be checked again by hand; auto-match still leaves it alone.
+ */
+fun canRecheck(current: SessionHeartRate?): Boolean = current !is SessionHeartRate.Attached
 
 /**
  * Decides what to store after reading [window] for a session whose heart rate is [current].
@@ -32,16 +35,15 @@ fun recheckResult(
     current: SessionHeartRate?,
     window: SessionWindow,
     read: WindowResult,
-    sourceName: String = WHOOP_POC_SOURCE,
 ): RecheckResult {
     if (!canRecheck(current)) return RecheckResult.NotEligible
     return when (read) {
-        is WindowResult.Failed -> RecheckResult.Failed(read.result)
+        is WindowResult.Failed -> RecheckResult.Failed(read.failure)
         is WindowResult.Ok -> when {
             !read.covered -> RecheckResult.NotSynced
             read.summary != null -> RecheckResult.Store(SessionHeartRate.Attached(read.summary, auto = true))
             else -> {
-                val noData = SessionHeartRate.NoData(sourceName, window.startUnix, window.endUnix)
+                val noData = SessionHeartRate.NoData(read.source, window.startUnix, window.endUnix)
                 if (noData == current) RecheckResult.Unchanged else RecheckResult.Store(noData)
             }
         }

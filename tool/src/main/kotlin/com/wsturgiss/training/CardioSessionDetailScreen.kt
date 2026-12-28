@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
+import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.LightText
@@ -31,11 +32,16 @@ import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.LightIcons
 import com.wsturgiss.training.model.CardioSession
 import com.wsturgiss.training.model.DistanceUnit
+import com.wsturgiss.training.model.HeartRateRepository
+import com.wsturgiss.training.model.SessionHeartRate
 import com.wsturgiss.training.model.TrackedField
 import com.wsturgiss.training.model.TrainingPreferences
 import com.wsturgiss.training.model.TrainingRepository
 import com.wsturgiss.training.model.distanceUnitFromStorage
+import com.wsturgiss.training.model.heartRateConfigFrom
+import com.wsturgiss.training.model.heartRateRepository
 import com.wsturgiss.training.model.trainingRepository
+import com.wsturgiss.training.webhook.SessionWebhook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,6 +63,8 @@ data class CardioSessionDetailUiState(
     val distanceUnit: DistanceUnit = DistanceUnit.KM,
     val draftDurationSeconds: Int? = null,
     val draftDistanceTenths: Int? = null,
+    val heartRate: SessionHeartRate? = null,
+    val heartRateConfigured: Boolean = false,
 ) {
     val displayPace: String?
         get() {
@@ -80,9 +88,23 @@ class CardioSessionDetailViewModel(
     private val sessionId: String,
     private val dataStore: DataStore<Preferences>,
     private val repository: TrainingRepository,
+    private val heartRates: HeartRateRepository? = null,
+    /** Asks the webhook to send what's due (see SessionWebhook.requestSend). */
+    private val requestWebhookSend: suspend () -> Unit = {},
 ) : LightViewModel<Unit>() {
 
     private val _uiState = MutableStateFlow(CardioSessionDetailUiState())
+
+    /** Back from HeartRateScreen (or anywhere): the heart rate may have changed. */
+    override fun onScreenShow(screen: SimpleLightScreen<Unit>) {
+        super.onScreenShow(screen)
+        val heartRates = heartRates ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val heartRate = heartRates.heartRate(sessionId)
+            val configured = heartRateConfigFrom(dataStore.data.first()) != null
+            _uiState.update { it.copy(heartRate = heartRate, heartRateConfigured = configured) }
+        }
+    }
     val uiState: StateFlow<CardioSessionDetailUiState> = _uiState.asStateFlow()
 
     init {
@@ -132,6 +154,7 @@ class CardioSessionDetailViewModel(
         val pace = state.draftPace
         withContext(Dispatchers.IO) {
             repository.updateCardioSession(id = sessionId, durationSeconds = duration, distanceKm = distanceKm, pace = pace)
+            requestWebhookSend()
         }
         _uiState.update {
             it.copy(
@@ -158,7 +181,13 @@ class CardioSessionDetailScreen(
     private val repository = lightContext.trainingRepository()
 
     override fun createViewModel(): CardioSessionDetailViewModel =
-        CardioSessionDetailViewModel(sessionId, lightContext.dataStore, repository)
+        CardioSessionDetailViewModel(
+            sessionId,
+            lightContext.dataStore,
+            repository,
+            lightContext.heartRateRepository(),
+            requestWebhookSend = { SessionWebhook.requestSend(lightContext) },
+        )
 
     private fun openEdit() {
         viewModel.startEdit()
@@ -266,6 +295,7 @@ class CardioSessionDetailScreen(
                 onBack = { goBack(Unit) },
                 onEdit = ::openEdit,
                 onDelete = ::openConfirmDelete,
+                onOpenHeartRate = { navigateTo(screenFactory = { HeartRateScreen(it, sessionId) }) },
             )
         }
     }
@@ -277,6 +307,7 @@ private fun CardioSessionOverviewContent(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onOpenHeartRate: () -> Unit,
 ) {
     val session = state.session
 
@@ -329,6 +360,7 @@ private fun CardioSessionOverviewContent(
                         )
                     }
                     state.displayPace?.let { DetailRow(label = "Pace", value = it) }
+                    HeartRateRow(state.heartRate, state.heartRateConfigured, onOpenHeartRate)
                 }
             }
         }

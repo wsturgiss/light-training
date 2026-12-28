@@ -8,7 +8,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val timeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-private val dayFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE MMM d")
 
 /** The session screens' one-line heart-rate value. */
 fun heartRateLine(heartRate: SessionHeartRate?): String = when (heartRate) {
@@ -33,13 +32,6 @@ fun clockTime(unix: Long, zone: ZoneId): String = Instant.ofEpochSecond(unix).at
 fun durationAverageLine(summary: HeartRateSummary): String =
     "${minutes(summary.durationSeconds)} · avg ${summary.avgBpm} bpm"
 
-/** "Thu Nov 13 · 07:33–07:43 (10 min)", a picker row's title. */
-fun periodTitle(period: HrPeriod, zone: ZoneId): String =
-    "${Instant.ofEpochSecond(period.startUnix).atZone(zone).format(dayFormat)} · ${timeSpan(period.startUnix, period.endUnix, zone)}"
-
-/** "avg 140 · max 156 bpm", a picker row's detail. */
-fun periodDetail(period: HrPeriod): String = "avg ${period.avgBpm} · max ${period.maxBpm} bpm"
-
 /** One line per zone with time in it, highest first: "Z4 hard · 4 min". Seconds are rounded to
  * whole minutes; under a minute shows as "<1 min". */
 fun zoneLines(summary: HeartRateSummary): List<String> =
@@ -48,12 +40,11 @@ fun zoneLines(summary: HeartRateSummary): List<String> =
         if (seconds <= 0) null else "$key $name · ${minutes(seconds.toLong())}"
     }
 
-/** Where the summary came from: "Whoop via whoop-poc · 2026-11-13-0733 · matched automatically". */
+/** Where the summary came from: "whoop-poc · matched automatically", the source's own name first. */
 fun sourceLine(heartRate: SessionHeartRate.Attached): String {
     val s = heartRate.summary
-    val name = if (s.source == WHOOP_POC_SOURCE) "Whoop via whoop-poc" else s.source
     val how = if (heartRate.auto) "matched automatically" else "picked by hand"
-    return listOfNotNull(name, s.sourceId, how).joinToString(" · ")
+    return listOfNotNull(s.source, s.sourceId, how).joinToString(" · ")
 }
 
 private fun minutes(seconds: Long): String =
