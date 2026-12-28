@@ -122,9 +122,11 @@ class SessionDetailScreen(
             screenFactory = { activity ->
                 SubScreen<Unit>(activity) { confirmScreen ->
                     val state by viewModel.uiState.collectAsState()
-                    ConfirmDeleteExerciseContent(
-                        exerciseName = state.session
-                            ?.exercises?.getOrNull(exerciseIndex)?.name ?: "this exercise",
+                    val exerciseName = state.session
+                        ?.exercises?.getOrNull(exerciseIndex)?.name ?: "this exercise"
+                    ConfirmDeleteContent(
+                        title = "Delete exercise",
+                        message = "Are you sure you want to delete $exerciseName and its logged sets? This cannot be undone.",
                         onCancel = { confirmScreen.goBack(null) },
                         onConfirm = {
                             viewModel.deleteExerciseAt(exerciseIndex)
@@ -140,9 +142,11 @@ class SessionDetailScreen(
         manageScreen.navigateTo(
             screenFactory = { activity ->
                 SubScreen<Boolean>(activity) { confirmScreen ->
-                    ConfirmDeleteWorkoutContent(
+                    ConfirmDeleteContent(
+                        title = "Delete workout",
+                        message = "Are you sure you want to delete this workout? This cannot be undone.",
                         onCancel = { confirmScreen.goBack(null) },
-                        onConfirmAndNavigate = {
+                        onConfirm = {
                             viewModel.viewModelScope.launch {
                                 viewModel.confirmDeleteWorkout()
                                 confirmScreen.goBack(true)

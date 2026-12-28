@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.thelightphone.sdk.ui.LightBarButton
@@ -28,6 +29,7 @@ internal fun MuscleGroupSingleSelectContent(
     onBack: () -> Unit,
     onSelect: (String) -> Unit,
     onDone: () -> Unit,
+    doneLabel: String = "DONE",
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         LightTopBar(
@@ -49,7 +51,7 @@ internal fun MuscleGroupSingleSelectContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.SpacedScrollPadding),
+                        .padding(UiConstants.scrollViewPadding()),
                 ) {
                     muscleGroups.forEach { group ->
                         SelectableRow(
@@ -64,7 +66,7 @@ internal fun MuscleGroupSingleSelectContent(
 
         LightBottomBar(
             items = listOf(
-                LightBarButton.Text(text = "DONE", onClick = onDone),
+                LightBarButton.Text(text = doneLabel, onClick = onDone),
             ),
         )
     }
@@ -78,6 +80,7 @@ internal fun MuscleGroupMultiSelectContent(
     onBack: () -> Unit,
     onToggle: (String) -> Unit,
     onDone: () -> Unit,
+    doneLabel: String = "DONE",
 ) {
     val selectableGroups = muscleGroups.filter { it.id != primaryMuscleGroupId }
 
@@ -101,7 +104,7 @@ internal fun MuscleGroupMultiSelectContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.SpacedScrollPadding),
+                        .padding(UiConstants.scrollViewPadding()),
                 ) {
                     selectableGroups.forEach { group ->
                         SelectableRow(
@@ -116,7 +119,7 @@ internal fun MuscleGroupMultiSelectContent(
 
         LightBottomBar(
             items = listOf(
-                LightBarButton.Text(text = "DONE", onClick = onDone),
+                LightBarButton.Text(text = doneLabel, onClick = onDone),
             ),
         )
     }
@@ -143,7 +146,7 @@ internal fun TrackedFieldMultiSelectContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(UiConstants.SpacedScrollPadding),
+                .padding(UiConstants.scrollViewPadding()),
         ) {
             TrackedField.entries.forEach { field ->
                 SelectableRow(
@@ -173,6 +176,7 @@ private fun SelectableRow(
             .fillMaxWidth()
             .lightClickable(onClick = onClick)
             .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         LightText(text = title, variant = LightTextVariant.Copy, modifier = Modifier.weight(1f))
         LightIcon(

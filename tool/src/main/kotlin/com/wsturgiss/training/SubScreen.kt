@@ -11,6 +11,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
@@ -112,6 +113,7 @@ internal fun ConfirmDeleteContent(
             LightText(
                 text = message,
                 variant = LightTextVariant.Copy,
+                align = TextAlign.Center,
             )
         }
 

@@ -58,7 +58,7 @@ class WorkoutStyleScreen(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.SpacedScrollPadding),
+                        .padding(UiConstants.scrollViewPadding()),
                 ) {
                     WorkoutStyleRow(
                         icon = LightIcons.LARGE_LIST,

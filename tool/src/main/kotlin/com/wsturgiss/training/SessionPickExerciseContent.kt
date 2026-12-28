@@ -39,7 +39,11 @@ internal fun SessionPickExerciseContent(
 
         Column(modifier = Modifier.weight(1f)) {
             if (strengthExercises.isEmpty()) {
-                Column(modifier = Modifier.fillMaxSize().padding(32.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = UiConstants.screenHorizontalMargin(), vertical = 24.dp),
+                ) {
                     LightText(
                         text = "No exercises in your library yet",
                         variant = LightTextVariant.Copy,
@@ -56,7 +60,7 @@ internal fun SessionPickExerciseContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.DenseScrollPadding),
+                        .padding(UiConstants.denseScrollViewPadding()),
                 ) {
                     strengthExercises.forEach { exercise ->
                         val primaryName = state.muscleGroups
@@ -72,10 +76,8 @@ internal fun SessionPickExerciseContent(
                         ) {
                             LightText(text = exercise.name, variant = LightTextVariant.Copy)
                             if (primaryName != null) {
-                                val subtitle = if (secondaryNames.isEmpty()) primaryName
-                                    else "$primaryName, Also: ${secondaryNames.joinToString(", ")}"
                                 LightText(
-                                    text = subtitle,
+                                    text = formatMuscleGroupSummary(primaryName, secondaryNames),
                                     variant = LightTextVariant.Detail,
                                     lighten = true,
                                     modifier = Modifier.padding(top = 4.dp),

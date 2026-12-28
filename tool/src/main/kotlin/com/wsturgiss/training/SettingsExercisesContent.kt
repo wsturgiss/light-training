@@ -251,20 +251,15 @@ private fun ExerciseListContent(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.DenseScrollPadding),
+                        .padding(UiConstants.denseScrollViewPadding()),
                 ) {
                     state.exercises.forEach { exercise ->
                         val primaryName = muscleGroupsById[exercise.primaryMuscleGroupId]?.name ?: "Unknown"
                         val secondaryNames = exercise.secondaryMuscleGroupIds
                             .mapNotNull { muscleGroupsById[it]?.name }
-                        val subtitle = if (secondaryNames.isEmpty()) {
-                            primaryName
-                        } else {
-                            "$primaryName + ${secondaryNames.joinToString(", ")}"
-                        }
                         LightEditableRow(
                             label = exercise.name,
-                            subscript = subtitle,
+                            subscript = formatMuscleGroupSummary(primaryName, secondaryNames),
                             onClick = { onEdit(exercise) },
                         )
                     }
@@ -324,23 +319,26 @@ private fun ExerciseDetailContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 32.dp, vertical = 16.dp),
+                .padding(UiConstants.scrollViewPadding()),
         ) {
             LightEditableRow(superscript = "Name", label = state.draftExerciseName, onClick = onEditName)
             LightEditableRow(
                 superscript = "Primary muscle group",
                 label = primaryName,
+                lightenLabel = primaryGroup == null,
                 onClick = onEditPrimaryGroup,
             )
             LightEditableRow(
                 superscript = "Secondary muscle groups",
                 label = secondaryText,
+                lightenLabel = secondaryNames.isEmpty(),
                 onClick = onEditSecondaryGroups,
             )
             if (isCardio) {
                 LightEditableRow(
                     superscript = "Track",
                     label = trackedFieldsText,
+                    lightenLabel = state.draftTrackedFields.isEmpty(),
                     onClick = onEditTrackedFields,
                 )
             }

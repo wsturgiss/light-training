@@ -96,7 +96,7 @@ class StrengthStartScreen(
                 LightScrollView(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(UiConstants.SpacedScrollPadding),
+                        .padding(UiConstants.scrollViewPadding()),
                 ) {
                     StartOptionRow(
                         title = "Start empty workout",
