@@ -43,6 +43,8 @@ The tool lives in `tool/`; `sdk/` is vendored from [light-sdk](https://github.co
 ./gradlew -DlightSdk.toolOnly=true :tool:assembleRelease                         # release APK, LightSDK dev key
 ```
 
+CI (`.github/workflows/pr-check.yml`) runs `./gradlew check` on every PR to `main` and every push to `main`: debug and release unit tests and lint for every module, and the 500-line check on `tool/` Kotlin files. Run the same command before opening a PR.
+
 Releases are built by Light, via **Submit Build** on the developer dashboard, from a commit SHA. Their builder copies only `tool/lighttool.toml`, `tool/build.gradle.kts` and `tool/src/main/{kotlin,java,res,assets}`, and compiles them against its own copy of the SDK. So:
 
 - `sdkVersion` in `gradle.properties` must be a released light-sdk tag. Sync `sdk/` to that tag with `scripts/sync-light-sdk.sh <tag>` (a merge commit, not a squash).
