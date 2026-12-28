@@ -23,6 +23,8 @@ import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.lightClickable
+import com.wsturgiss.training.heartrate.LiveHeartRateState
+import com.wsturgiss.training.heartrate.liveHeartRateLine
 import com.wsturgiss.training.model.WorkoutSession
 import java.time.Instant
 import java.time.ZoneId
@@ -34,6 +36,7 @@ private val detailTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern
 @Composable
 internal fun SessionOverviewContent(
     state: SessionDetailUiState,
+    liveHeartRate: LiveHeartRateState,
     scrollState: ScrollState,
     onBack: () -> Unit,
     onAddSet: (Int) -> Unit,
@@ -87,12 +90,14 @@ internal fun SessionOverviewContent(
                         .fillMaxSize()
                         .padding(UiConstants.scrollViewPadding()),
                 ) {
+                    val liveLine = liveHeartRateLine(liveHeartRate).takeIf { !session.isCompleted }
                     LightText(
                         text = session.date.format(detailDateFormatter),
                         variant = LightTextVariant.Detail,
                         lighten = true,
-                        modifier = Modifier.padding(bottom = if (session.isCompleted) 4.dp else 16.dp),
+                        modifier = Modifier.padding(bottom = if (session.isCompleted || liveLine != null) 4.dp else 16.dp),
                     )
+                    liveLine?.let { LiveHeartRateText(it) }
                     completionSummary(session)?.let { summary ->
                         LightText(
                             text = summary,

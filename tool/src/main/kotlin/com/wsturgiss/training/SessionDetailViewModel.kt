@@ -4,6 +4,10 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.viewModelScope
 import com.thelightphone.sdk.LightViewModel
+import com.thelightphone.sdk.SimpleLightScreen
+import com.wsturgiss.training.heartrate.LiveHeartRatePoller
+import com.wsturgiss.training.heartrate.LiveHeartRateSource
+import com.wsturgiss.training.heartrate.LiveHeartRateState
 import com.wsturgiss.training.model.Exercise
 import com.wsturgiss.training.model.LoggedWeightExercise
 import com.wsturgiss.training.model.MuscleGroup
@@ -27,7 +31,32 @@ class SessionDetailViewModel(
     private val initialSessionId: String?,
     private val dataStore: DataStore<Preferences>,
     private val repository: TrainingRepository,
+    /** The live heart-rate source, or null when no source is set up or live heart rate is off. */
+    liveSource: suspend () -> LiveHeartRateSource? = { null },
+    /** Asks the webhook to send what's due (see SessionWebhook.requestSend). */
+    private val requestWebhookSend: suspend () -> Unit = {},
 ) : LightViewModel<Unit>() {
+
+    private val livePoller = LiveHeartRatePoller(liveSource)
+
+    /** Live heart rate for an in-progress workout; [LiveHeartRateState.Off] once it is complete. */
+    val liveHeartRate: StateFlow<LiveHeartRateState> = livePoller.state
+
+    /** Polls only while this screen is showing and the workout is in progress. */
+    override fun onScreenShow(screen: SimpleLightScreen<Unit>) {
+        super.onScreenShow(screen)
+        if (_uiState.value.session?.isCompleted != true) livePoller.start(viewModelScope)
+    }
+
+    override fun onScreenHide(screen: SimpleLightScreen<Unit>) {
+        super.onScreenHide(screen)
+        livePoller.stop()
+    }
+
+    override fun onAppPause() {
+        super.onAppPause()
+        livePoller.stop()
+    }
 
     private val _uiState = MutableStateFlow(
         if (initialSessionId == null) {
@@ -72,6 +101,7 @@ class SessionDetailViewModel(
             } else {
                 val session = repository.getSession(initialSessionId)
                 _uiState.update { it.copy(weightUnit = unit, session = session, loading = false) }
+                if (session?.isCompleted == true) livePoller.stop()
             }
         }
     }
@@ -243,8 +273,10 @@ class SessionDetailViewModel(
         if (activeSessionId == null || !_uiState.value.hasLoggedSets) {
             return "Log at least one set before completing the workout."
         }
+        livePoller.stop()
         withContext(Dispatchers.IO) {
             persistence.complete(activeSessionId)
+            requestWebhookSend()
         }
         _uiState.update { state ->
             state.copy(session = state.session?.withoutSuggestedSets())
@@ -252,9 +284,11 @@ class SessionDetailViewModel(
         return null
     }
 
+    /** Also asks the webhook to send, which picks up edits to a workout that was already complete. */
     suspend fun flushPendingWrites() {
         withContext(Dispatchers.IO) {
             persistence.flushPending()
+            requestWebhookSend()
         }
     }
 

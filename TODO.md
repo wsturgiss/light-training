@@ -1,5 +1,11 @@
 # light-training
 
+## Session-complete webhook and external heart rate (STU-176, 2026-12-28)
+- Ported from `feat/hr-webhook` (3f22e41) onto Room 1 -> 2; generic `light-hr` source contract
+  (`tool/HEART_RATE.md`), webhook off by default (`tool/WEBHOOK.md`).
+- [ ] On-device check on the LP3 with Will's whoop-poc: live bpm during a workout, a cardio
+      session's stored heart rate and graph, and a webhook delivery to a real receiver.
+
 ## Library launch build 0.3.0 (8) (branch `release/library-launch`, 2026-12-04)
 - Tool ID `com.wsturgiss.training` (`thelightphone` ids are reserved for Light from light-sdk 0.3.0).
   New ID = fresh install, so Room restarts at version 1 with no auto-migrations.

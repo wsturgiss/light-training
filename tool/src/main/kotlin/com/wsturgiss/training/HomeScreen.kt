@@ -40,8 +40,11 @@ import com.wsturgiss.training.model.PlanSummary
 import com.wsturgiss.training.model.TrainingPreferences
 import com.wsturgiss.training.model.TrainingRepository
 import com.wsturgiss.training.model.WorkoutSession
+import com.wsturgiss.training.heartrate.AutoMatchOutcome
 import com.wsturgiss.training.model.distanceUnitFromStorage
+import com.wsturgiss.training.model.heartRateRepository
 import com.wsturgiss.training.model.trainingRepository
+import com.wsturgiss.training.webhook.SessionWebhook
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,6 +75,12 @@ sealed interface LoggedActivity {
 class HomeScreenViewModel(
     private val dataStore: DataStore<Preferences>,
     private val repository: TrainingRepository,
+    /** Heart-rate auto-match, throttled; returns what it did. */
+    private val autoMatchHeartRate: suspend () -> AutoMatchOutcome = { AutoMatchOutcome.NotConfigured },
+    /** Restores the webhook's background schedule (WorkManager forgets it on reinstall). */
+    private val syncWebhookSchedule: suspend () -> Unit = {},
+    /** Asks the webhook to send what's due (see SessionWebhook.requestSend). */
+    private val requestWebhookSend: suspend () -> Unit = {},
 ) : LightViewModel<Unit>() {
 
     val activities = MutableStateFlow<List<LoggedActivity>>(emptyList())
@@ -81,6 +90,7 @@ class HomeScreenViewModel(
 
     init {
         reloadSessions()
+        viewModelScope.launch(Dispatchers.IO) { syncWebhookSchedule() }
         viewModelScope.launch(Dispatchers.IO) {
             dataStore.data.collect { prefs ->
                 distanceUnit.value = distanceUnitFromStorage(prefs[TrainingPreferences.DISTANCE_UNIT])
@@ -91,6 +101,15 @@ class HomeScreenViewModel(
     override fun onScreenShow(screen: SimpleLightScreen<Unit>) {
         super.onScreenShow(screen)
         reloadSessions()
+        matchHeartRate()
+    }
+
+    /** Heart rate it records for a cardio session goes to the webhook as an update. */
+    private fun matchHeartRate() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val outcome = autoMatchHeartRate()
+            if (outcome is AutoMatchOutcome.Done && outcome.attached + outcome.noData > 0) requestWebhookSend()
+        }
     }
 
     /** Returns null if the source was deleted meanwhile, falling back to an unsaved empty draft. */
@@ -123,7 +142,13 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeSc
     override val viewModelClass: Class<HomeScreenViewModel>
         get() = HomeScreenViewModel::class.java
 
-    override fun createViewModel(): HomeScreenViewModel = HomeScreenViewModel(lightContext.dataStore, repository)
+    override fun createViewModel(): HomeScreenViewModel = HomeScreenViewModel(
+        lightContext.dataStore,
+        repository,
+        autoMatchHeartRate = { lightContext.heartRateRepository().autoMatchIfDue() },
+        syncWebhookSchedule = { SessionWebhook.syncSchedule(lightContext) },
+        requestWebhookSend = { SessionWebhook.requestSend(lightContext) },
+    )
 
     @Composable
     override fun Content() {

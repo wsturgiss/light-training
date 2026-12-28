@@ -14,7 +14,11 @@ import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.ui.LightTheme
 import com.thelightphone.sdk.ui.LightThemeController
 import com.thelightphone.sdk.ui.LightThemeTokens
+import com.wsturgiss.training.heartrate.HeartRateSourceClient
+import com.wsturgiss.training.model.liveHeartRateConfigFrom
 import com.wsturgiss.training.model.trainingRepository
+import com.wsturgiss.training.webhook.SessionWebhook
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class SessionDetailScreen(
@@ -36,7 +40,13 @@ class SessionDetailScreen(
     private val repository = lightContext.trainingRepository()
 
     override fun createViewModel(): SessionDetailViewModel =
-        SessionDetailViewModel(sessionId, lightContext.dataStore, repository)
+        SessionDetailViewModel(
+            sessionId,
+            lightContext.dataStore,
+            repository,
+            liveSource = { liveHeartRateConfigFrom(lightContext.dataStore.data.first())?.let(::HeartRateSourceClient) },
+            requestWebhookSend = { SessionWebhook.requestSend(lightContext) },
+        )
 
     private fun openPickExercise() {
         navigateTo(
@@ -166,6 +176,7 @@ class SessionDetailScreen(
     @Composable
     override fun Content() {
         val state by viewModel.uiState.collectAsState()
+        val liveHeartRate by viewModel.liveHeartRate.collectAsState()
         val themeColors by LightThemeController.colors.collectAsState()
 
         LightTheme(colors = themeColors) {
@@ -176,6 +187,7 @@ class SessionDetailScreen(
             ) {
                 SessionOverviewContent(
                     state = state,
+                    liveHeartRate = liveHeartRate,
                     scrollState = overviewScrollState,
                     onBack = {
                         if (!navigatingBack) {
