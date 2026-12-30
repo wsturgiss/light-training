@@ -38,5 +38,10 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
 
+      # tool/ on a branch with light-sdk-patch/ only builds with the patches applied.
+      - name: Apply SDK patches
+        if: hashFiles('scripts/sdk-patches.sh') != ''
+        run: scripts/sdk-patches.sh apply
+
       - name: Run check
         run: ./gradlew check --stacktrace
