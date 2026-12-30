@@ -46,8 +46,11 @@ internal class SubScreen<R>(
     }
 
     override fun willShow() {
+        AppForeground.onScreenShow()
         onWillShow()
     }
+
+    override fun onAppPause() = AppForeground.onAppPause()
 
     override fun onScreenDestroy() {
         if (!hasResult) {

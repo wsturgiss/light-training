@@ -60,6 +60,7 @@ class SettingsScreen(
                     onToggleDistanceUnit = viewModel::toggleDistanceUnit,
                     onHeartRate = { navigateTo(screenFactory = { HeartRateSettingsScreen(it) }) },
                     onWebhook = { navigateTo(screenFactory = { SessionWebhookScreen(it) }) },
+                    onLiveHeartRate = { navigateTo(screenFactory = { LiveHeartRateScreen(it) }) },
                     onAbout = ::openAbout,
                 )
             }
@@ -78,6 +79,7 @@ private fun MenuContent(
     onToggleDistanceUnit: () -> Unit,
     onHeartRate: () -> Unit,
     onWebhook: () -> Unit,
+    onLiveHeartRate: () -> Unit,
     onAbout: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -113,6 +115,7 @@ private fun MenuContent(
             )
             SettingsMenuRow(title = "Heart Rate", onClick = onHeartRate)
             SettingsMenuRow(title = "Webhook", onClick = onWebhook)
+            SettingsMenuRow(title = "Live Heart Rate", onClick = onLiveHeartRate)
             SettingsMenuRow(title = "About", onClick = onAbout)
         }
     }

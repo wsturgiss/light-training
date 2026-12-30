@@ -15,6 +15,8 @@ internal object TrainingPreferences {
     val WEIGHT_UNIT = stringPreferencesKey("weight_unit")
     val DISTANCE_UNIT = stringPreferencesKey("distance_unit")
     val PLAN = stringPreferencesKey("training_plan")
+    val HEART_RATE_STRAP_ADDRESS = stringPreferencesKey("heart_rate_strap_address")
+    val HEART_RATE_STRAP_NAME = stringPreferencesKey("heart_rate_strap_name")
 
     /** Where the webhook posts. Absent or blank: nothing is ever sent. */
     val WEBHOOK_URL = stringPreferencesKey("webhook_url")

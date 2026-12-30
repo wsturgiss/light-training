@@ -38,6 +38,7 @@ internal fun SessionOverviewContent(
     state: SessionDetailUiState,
     liveHeartRate: LiveHeartRateState,
     scrollState: ScrollState,
+    heartRateRow: @Composable () -> Unit,
     onBack: () -> Unit,
     onAddSet: (Int) -> Unit,
     onEditSet: (Int, Int) -> Unit,
@@ -67,6 +68,8 @@ internal fun SessionOverviewContent(
             ),
             center = LightTopBarCenter.Text("Exercises"),
         )
+
+        if (session != null && !session.isCompleted) heartRateRow()
 
         Column(modifier = Modifier.weight(1f)) {
             if (session == null) {

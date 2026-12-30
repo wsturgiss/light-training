@@ -39,6 +39,14 @@ class SessionDetailScreen(
 
     private val repository = lightContext.trainingRepository()
 
+    private val heartRate = SessionHeartRate(lightContext)
+
+    override fun willShow() = AppForeground.onScreenShow()
+
+    override fun onAppPause() = AppForeground.onAppPause()
+
+    override fun onScreenDestroy() = heartRate.close()
+
     override fun createViewModel(): SessionDetailViewModel =
         SessionDetailViewModel(
             sessionId,
@@ -189,6 +197,7 @@ class SessionDetailScreen(
                     state = state,
                     liveHeartRate = liveHeartRate,
                     scrollState = overviewScrollState,
+                    heartRateRow = { SessionHeartRateRow(heartRate, horizontalPadding = UiConstants.screenHorizontalMargin()) },
                     onBack = {
                         if (!navigatingBack) {
                             navigatingBack = true
