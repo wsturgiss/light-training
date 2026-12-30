@@ -43,12 +43,25 @@ The tool lives in `tool/`; `sdk/` is vendored from [light-sdk](https://github.co
 ./gradlew -DlightSdk.toolOnly=true :tool:assembleRelease                         # release APK, LightSDK dev key
 ```
 
+CI (`.github/workflows/pr-check.yml`) runs `./gradlew check` on every PR to `main` and every push to `main`: debug and release unit tests and lint for every module, and the 500-line check on `tool/` Kotlin files. Run the same command before opening a PR.
+
 Releases are built by Light, via **Submit Build** on the developer dashboard, from a commit SHA. Their builder copies only `tool/lighttool.toml`, `tool/build.gradle.kts` and `tool/src/main/{kotlin,java,res,assets}`, and compiles them against its own copy of the SDK. So:
 
 - `sdkVersion` in `gradle.properties` must be a released light-sdk tag. Sync `sdk/` to that tag with `scripts/sync-light-sdk.sh <tag>` (a merge commit, not a squash).
 - `tool/` must build against an unmodified `sdk/`. Anything it needs that the SDK doesn't expose belongs in `tool/`.
 - Bump `versionCode` and `versionName` in `tool/lighttool.toml` for every submission.
 - Database schema changes use Room auto-migrations. The SDK's `buildDatabase()` can't take hand-written migrations ([light-sdk#227](https://github.com/lightphone/light-sdk/issues/227)), and the schema snapshots live in `tool/src/main/assets/schemas/` so the builder can read them. See the note on `TrainingDatabase`.
+
+`scripts/release.sh` does the release steps:
+
+```bash
+scripts/release.sh bump 0.3.2           # opens a PR: versionName 0.3.2, versionCode +1
+# merge the PR, then:
+scripts/release.sh publish              # dry run: tests, release build, checks the APK, drafts notes
+scripts/release.sh publish --notes notes.md --yes   # tags origin/main, publishes the GitHub release
+```
+
+`publish` prints the full 40-character commit SHA for **Submit Build**; the dashboard doesn't accept a short SHA. The GitHub release carries a sideloadable APK signed with the LightSDK dev key.
 
 To check a release build locally the way the builder runs it:
 

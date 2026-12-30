@@ -1,7 +1,6 @@
 package com.wsturgiss.training
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,12 +14,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
+import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.LightText
@@ -33,11 +32,16 @@ import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.LightIcons
 import com.wsturgiss.training.model.CardioSession
 import com.wsturgiss.training.model.DistanceUnit
+import com.wsturgiss.training.model.HeartRateRepository
+import com.wsturgiss.training.model.SessionHeartRate
 import com.wsturgiss.training.model.TrackedField
 import com.wsturgiss.training.model.TrainingPreferences
 import com.wsturgiss.training.model.TrainingRepository
 import com.wsturgiss.training.model.distanceUnitFromStorage
+import com.wsturgiss.training.model.heartRateConfigFrom
+import com.wsturgiss.training.model.heartRateRepository
 import com.wsturgiss.training.model.trainingRepository
+import com.wsturgiss.training.webhook.SessionWebhook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,6 +63,8 @@ data class CardioSessionDetailUiState(
     val distanceUnit: DistanceUnit = DistanceUnit.KM,
     val draftDurationSeconds: Int? = null,
     val draftDistanceTenths: Int? = null,
+    val heartRate: SessionHeartRate? = null,
+    val heartRateConfigured: Boolean = false,
 ) {
     val displayPace: String?
         get() {
@@ -82,9 +88,23 @@ class CardioSessionDetailViewModel(
     private val sessionId: String,
     private val dataStore: DataStore<Preferences>,
     private val repository: TrainingRepository,
+    private val heartRates: HeartRateRepository? = null,
+    /** Asks the webhook to send what's due (see SessionWebhook.requestSend). */
+    private val requestWebhookSend: suspend () -> Unit = {},
 ) : LightViewModel<Unit>() {
 
     private val _uiState = MutableStateFlow(CardioSessionDetailUiState())
+
+    /** Back from HeartRateScreen (or anywhere): the heart rate may have changed. */
+    override fun onScreenShow(screen: SimpleLightScreen<Unit>) {
+        super.onScreenShow(screen)
+        val heartRates = heartRates ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val heartRate = heartRates.heartRate(sessionId)
+            val configured = heartRateConfigFrom(dataStore.data.first()) != null
+            _uiState.update { it.copy(heartRate = heartRate, heartRateConfigured = configured) }
+        }
+    }
     val uiState: StateFlow<CardioSessionDetailUiState> = _uiState.asStateFlow()
 
     init {
@@ -134,6 +154,7 @@ class CardioSessionDetailViewModel(
         val pace = state.draftPace
         withContext(Dispatchers.IO) {
             repository.updateCardioSession(id = sessionId, durationSeconds = duration, distanceKm = distanceKm, pace = pace)
+            requestWebhookSend()
         }
         _uiState.update {
             it.copy(
@@ -149,8 +170,6 @@ class CardioSessionDetailViewModel(
     }
 }
 
-private enum class CardioManageResult { SAVED, DELETED }
-
 class CardioSessionDetailScreen(
     sealedActivity: SealedLightActivity,
     private val sessionId: String,
@@ -162,34 +181,19 @@ class CardioSessionDetailScreen(
     private val repository = lightContext.trainingRepository()
 
     override fun createViewModel(): CardioSessionDetailViewModel =
-        CardioSessionDetailViewModel(sessionId, lightContext.dataStore, repository)
+        CardioSessionDetailViewModel(
+            sessionId,
+            lightContext.dataStore,
+            repository,
+            lightContext.heartRateRepository(),
+            requestWebhookSend = { SessionWebhook.requestSend(lightContext) },
+        )
 
-    private fun openManage() {
+    private fun openEdit() {
+        viewModel.startEdit()
         navigateTo(
             screenFactory = { activity ->
-                SubScreen<CardioManageResult>(activity) { manageScreen ->
-                    ManageCardioSessionContent(
-                        onBack = { manageScreen.goBack(null) },
-                        onEdit = {
-                            viewModel.startEdit()
-                            openEdit(manageScreen)
-                        },
-                        onDelete = { openConfirmDelete(manageScreen) },
-                    )
-                }
-            },
-            resultCallback = { result ->
-                if (result == CardioManageResult.DELETED) {
-                    goBack(Unit)
-                }
-            },
-        )
-    }
-
-    private fun openEdit(manageScreen: SubScreen<CardioManageResult>) {
-        manageScreen.navigateTo(
-            screenFactory = { activity ->
-                SubScreen<Boolean>(activity) { editScreen ->
+                SubScreen<Unit>(activity) { editScreen ->
                     val state by viewModel.uiState.collectAsState()
                     EditCardioSessionContent(
                         state = state,
@@ -202,22 +206,17 @@ class CardioSessionDetailScreen(
                             } else {
                                 viewModel.viewModelScope.launch {
                                     viewModel.saveEdit()
-                                    editScreen.goBack(true)
+                                    editScreen.goBack(Unit)
                                 }
                             }
                         },
                     )
                 }
             },
-            resultCallback = { saved ->
-                if (saved) {
-                    manageScreen.goBack(CardioManageResult.SAVED)
-                }
-            },
         )
     }
 
-    private fun openEditDuration(editScreen: SubScreen<Boolean>) {
+    private fun openEditDuration(editScreen: SubScreen<Unit>) {
         editScreen.navigateTo(
             screenFactory = { activity ->
                 SubScreen<Unit>(activity) { durationScreen ->
@@ -240,7 +239,7 @@ class CardioSessionDetailScreen(
         )
     }
 
-    private fun openEditDistance(editScreen: SubScreen<Boolean>) {
+    private fun openEditDistance(editScreen: SubScreen<Unit>) {
         editScreen.navigateTo(
             screenFactory = { activity ->
                 SubScreen<Unit>(activity) { distanceScreen ->
@@ -259,13 +258,14 @@ class CardioSessionDetailScreen(
         )
     }
 
-    private fun openConfirmDelete(manageScreen: SubScreen<CardioManageResult>) {
-        manageScreen.navigateTo(
+    private fun openConfirmDelete() {
+        navigateTo(
             screenFactory = { activity ->
                 SubScreen<Boolean>(activity) { confirmScreen ->
                     val state by viewModel.uiState.collectAsState()
-                    ConfirmDeleteCardioSessionContent(
-                        exerciseName = state.exerciseName,
+                    ConfirmDeleteContent(
+                        title = "Delete session",
+                        message = "Are you sure you want to delete this ${state.exerciseName} session? This cannot be undone.",
                         onCancel = { confirmScreen.goBack(null) },
                         onConfirm = {
                             viewModel.viewModelScope.launch {
@@ -278,7 +278,7 @@ class CardioSessionDetailScreen(
             },
             resultCallback = { deleted ->
                 if (deleted) {
-                    manageScreen.goBack(CardioManageResult.DELETED)
+                    goBack(Unit)
                 }
             },
         )
@@ -293,7 +293,9 @@ class CardioSessionDetailScreen(
             CardioSessionOverviewContent(
                 state = state,
                 onBack = { goBack(Unit) },
-                onManage = ::openManage,
+                onEdit = ::openEdit,
+                onDelete = ::openConfirmDelete,
+                onOpenHeartRate = { navigateTo(screenFactory = { HeartRateScreen(it, sessionId) }) },
             )
         }
     }
@@ -303,7 +305,9 @@ class CardioSessionDetailScreen(
 private fun CardioSessionOverviewContent(
     state: CardioSessionDetailUiState,
     onBack: () -> Unit,
-    onManage: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onOpenHeartRate: () -> Unit,
 ) {
     val session = state.session
 
@@ -324,7 +328,11 @@ private fun CardioSessionOverviewContent(
         Column(modifier = Modifier.weight(1f)) {
             if (session == null) {
                 if (!state.loading) {
-                    Column(modifier = Modifier.fillMaxSize().padding(32.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = UiConstants.screenHorizontalMargin(), vertical = 24.dp),
+                    ) {
                         LightText(
                             text = "This session couldn't be found.",
                             variant = LightTextVariant.Copy,
@@ -336,7 +344,7 @@ private fun CardioSessionOverviewContent(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 32.dp, vertical = 16.dp),
+                        .padding(horizontal = UiConstants.screenHorizontalMargin(), vertical = 16.dp),
                 ) {
                     LightText(
                         text = session.date.format(cardioDetailDateFormatter),
@@ -352,6 +360,7 @@ private fun CardioSessionOverviewContent(
                         )
                     }
                     state.displayPace?.let { DetailRow(label = "Pace", value = it) }
+                    HeartRateRow(state.heartRate, state.heartRateConfigured, onOpenHeartRate)
                 }
             }
         }
@@ -359,59 +368,19 @@ private fun CardioSessionOverviewContent(
         if (session != null) {
             LightBottomBar(
                 items = listOf(
-                    null,
                     LightBarButton.LightIcon(
-                        icon = LightIcons.SETTINGS,
-                        onClick = onManage,
-                        contentDescription = "Manage session",
+                        icon = LightIcons.PENCIL,
+                        onClick = onEdit,
+                        contentDescription = "Edit session",
+                    ),
+                    LightBarButton.LightIcon(
+                        icon = LightIcons.TRASH,
+                        onClick = onDelete,
+                        contentDescription = "Delete session",
                     ),
                 ),
             )
         }
-    }
-}
-
-@Composable
-private fun ManageCardioSessionContent(
-    onBack: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(LightThemeTokens.colors.background),
-    ) {
-        LightTopBar(
-            leftButton = LightBarButton.LightIcon(
-                icon = LightIcons.BACK,
-                onClick = onBack,
-                contentDescription = "Back",
-            ),
-            center = LightTopBarCenter.Text("Manage session"),
-        )
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 32.dp, vertical = 8.dp),
-        ) {
-            LightEditableRow(
-                label = "Edit session",
-                onClick = onEdit,
-                editable = false,
-            )
-        }
-
-        LightBottomBar(
-            items = listOf(
-                LightBarButton.LightIcon(
-                    icon = LightIcons.TRASH,
-                    onClick = onDelete,
-                    contentDescription = "Delete session",
-                ),
-            ),
-        )
     }
 }
 
@@ -440,11 +409,12 @@ private fun EditCardioSessionContent(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 32.dp, vertical = 16.dp),
+                .padding(horizontal = UiConstants.screenHorizontalMargin(), vertical = 16.dp),
         ) {
             LightEditableRow(
                 superscript = "Duration",
                 label = state.draftDurationSeconds?.let { formatDuration(it) } ?: "Not set",
+                lightenLabel = state.draftDurationSeconds == null,
                 onClick = onEditDuration,
             )
             if (TrackedField.DISTANCE in state.trackedFields) {
@@ -452,11 +422,16 @@ private fun EditCardioSessionContent(
                     superscript = "Distance",
                     label = state.draftDistanceTenths?.let { "%.1f %s".format(it / 10.0, state.distanceUnit.displayName) }
                         ?: "Not set",
+                    lightenLabel = state.draftDistanceTenths == null,
                     onClick = onEditDistance,
                 )
             }
             if (TrackedField.PACE in state.trackedFields && TrackedField.DISTANCE in state.trackedFields) {
-                DetailRow(label = "Pace", value = state.draftPace ?: "Add duration and distance to see pace")
+                DetailRow(
+                    label = "Pace",
+                    value = state.draftPace ?: "Add duration and distance to see pace",
+                    lightenValue = state.draftPace == null,
+                )
             }
         }
 
@@ -473,7 +448,11 @@ private fun EditCardioSessionContent(
 }
 
 @Composable
-internal fun DetailRow(label: String, value: String) {
+internal fun DetailRow(
+    label: String,
+    value: String,
+    lightenValue: Boolean = false,
+) {
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         LightText(
             text = label,
@@ -481,56 +460,10 @@ internal fun DetailRow(label: String, value: String) {
             lighten = true,
             modifier = Modifier.padding(bottom = 4.dp),
         )
-        LightText(text = value, variant = LightTextVariant.Copy)
-    }
-}
-
-@Composable
-private fun ConfirmDeleteCardioSessionContent(
-    exerciseName: String,
-    onCancel: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(LightThemeTokens.colors.background),
-    ) {
-        LightTopBar(
-            leftButton = LightBarButton.LightIcon(
-                icon = LightIcons.BACK,
-                onClick = onCancel,
-                contentDescription = "Cancel",
-            ),
-            center = LightTopBarCenter.Text("Delete session"),
-        )
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(32.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            LightText(
-                text = "Are you sure you want to delete this $exerciseName session? This cannot be undone.",
-                variant = LightTextVariant.Copy,
-            )
-        }
-
-        LightBottomBar(
-            items = listOf(
-                LightBarButton.LightIcon(
-                    icon = LightIcons.DENY,
-                    onClick = onCancel,
-                    contentDescription = "Cancel",
-                ),
-                LightBarButton.LightIcon(
-                    icon = LightIcons.ACCEPT,
-                    onClick = onConfirm,
-                    contentDescription = "Delete",
-                ),
-            ),
+        LightText(
+            text = value,
+            variant = if (lightenValue) LightTextVariant.Detail else LightTextVariant.Copy,
+            lighten = lightenValue,
         )
     }
 }

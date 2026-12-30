@@ -173,7 +173,7 @@ private fun StrapPickerContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(UiConstants.SpacedScrollPadding),
+                .padding(UiConstants.scrollViewPadding()),
         ) {
             state.choices.orEmpty().forEach { strap ->
                 LightEditableRow(label = strap.name, onClick = { onChoose(strap) }, editable = false)

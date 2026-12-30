@@ -87,10 +87,15 @@ comparison per session.
 
 ## Migrations
 
-From 0.3.0 the tool ID is `com.wsturgiss.training`, a fresh install, so `TrainingDatabase` is
-back at **version 1** with no migrations. (The `com.thelightphone.training` builds reached
-Room 13; that history, including the coach webhook and heart rate tables, is on
-`feat/hr-webhook`.)
+From 0.3.0 the tool ID is `com.wsturgiss.training`, a fresh install, so `TrainingDatabase`
+restarted at version 1. (The `com.thelightphone.training` builds reached Room 13; that history is
+on `feat/hr-webhook`.)
+
+- **1 -> 2** (`AutoMigration(from = 1, to = 2)`, STU-176): `last_sent_at` and `sent_updated_at` on
+  `workout_sessions` and `cardio_sessions` (the webhook's delivery state, see `tool/WEBHOOK.md`),
+  and the `session_heart_rate` table (one stored heart rate per cardio session, see
+  `tool/HEART_RATE.md`). Additive only: the new columns are nullable with no default, so existing
+  sessions read as "never sent", and nothing else changes. Session export files are unchanged.
 
 Two limits shape every future schema change:
 

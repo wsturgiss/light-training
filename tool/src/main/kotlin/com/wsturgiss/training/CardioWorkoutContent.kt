@@ -1,9 +1,9 @@
 package com.wsturgiss.training
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import android.os.SystemClock
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,10 +31,17 @@ import com.wsturgiss.training.model.Exercise
 import com.wsturgiss.training.model.TrackedField
 import com.wsturgiss.training.model.TrainingPreferences
 import com.wsturgiss.training.model.TrainingRepository
+import com.wsturgiss.training.heartrate.HeartRateSourceClient
+import com.wsturgiss.training.heartrate.LiveHeartRatePoller
+import com.wsturgiss.training.heartrate.liveHeartRateLine
 import com.wsturgiss.training.model.distanceUnitFromStorage
 import com.wsturgiss.training.model.isCardioExercise
+import com.wsturgiss.training.model.liveHeartRateConfigFrom
 import com.wsturgiss.training.model.trainingRepository
+import com.wsturgiss.training.webhook.SessionWebhook
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -173,14 +180,32 @@ class CardioLogScreen(
 
     private val heartRate = SessionHeartRate(lightContext)
 
+    private val screenScope = MainScope()
+
+    /** Polls only while this screen is showing; see [LiveHeartRatePoller]. */
+    private val livePoller = LiveHeartRatePoller({
+        liveHeartRateConfigFrom(lightContext.dataStore.data.first())?.let(::HeartRateSourceClient)
+    })
+
     override fun willShow() {
         AppForeground.onScreenShow()
         syncDurationFromWallClock()
+        livePoller.start(screenScope)
     }
 
-    override fun onAppPause() = AppForeground.onAppPause()
+    override fun willHide() {
+        livePoller.stop()
+    }
 
-    override fun onScreenDestroy() = heartRate.close()
+    override fun onAppPause() {
+        AppForeground.onAppPause()
+        livePoller.stop()
+    }
+
+    override fun onScreenDestroy() {
+        heartRate.close()
+        screenScope.cancel()
+    }
 
     private fun openDurationPicker() {
         durationState = durationState.openPicker(SystemClock.elapsedRealtime())
@@ -275,6 +300,7 @@ class CardioLogScreen(
     @Composable
     override fun Content() {
         val themeColors by LightThemeController.colors.collectAsState()
+        val liveHeartRate by livePoller.state.collectAsState()
         val coroutineScope = rememberCoroutineScope()
 
         LaunchedEffect(Unit) {
@@ -313,6 +339,7 @@ class CardioLogScreen(
                         distanceKm = distanceKm,
                         pace = pace,
                     )
+                    SessionWebhook.requestSend(lightContext)
                 }
                 goBack(Unit)
             }
@@ -321,12 +348,13 @@ class CardioLogScreen(
         LightTheme(colors = themeColors) {
             LogResultsContent(
                 exerciseName = exercise.name,
-                heartRateRow = { SessionHeartRateRow(heartRate, horizontalPadding = 32.dp) },
+                heartRateRow = { SessionHeartRateRow(heartRate, horizontalPadding = UiConstants.screenHorizontalMargin()) },
                 trackedFields = exercise.trackedFields,
                 durationSeconds = durationState.durationSeconds,
                 distanceTenths = distanceTenths,
                 distanceUnit = distanceUnit,
                 isTimerRunning = durationState.isTimerRunning,
+                liveHeartRate = liveHeartRateLine(liveHeartRate),
                 onToggleTimer = {
                     durationState = durationState.toggleRunning(SystemClock.elapsedRealtime())
                 },
@@ -363,6 +391,7 @@ private fun LogResultsContent(
     distanceTenths: Int?,
     distanceUnit: DistanceUnit,
     isTimerRunning: Boolean,
+    liveHeartRate: String?,
     onToggleTimer: () -> Unit,
     canSave: Boolean,
     isSaving: Boolean,
@@ -390,24 +419,27 @@ private fun LogResultsContent(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 32.dp, vertical = 16.dp),
+                .padding(horizontal = UiConstants.screenHorizontalMargin(), vertical = 16.dp),
         ) {
             LightText(
                 text = "Log results",
                 variant = LightTextVariant.Detail,
                 lighten = true,
-                modifier = Modifier.padding(bottom = 16.dp),
+                modifier = Modifier.padding(bottom = if (liveHeartRate == null) 16.dp else 4.dp),
             )
+            liveHeartRate?.let { LiveHeartRateText(it) }
             LightEditableRow(
                 superscript = "Duration",
                 label = (durationSeconds?.let { formatDuration(it) } ?: "Not set") +
                     if (isTimerRunning) " · Running" else "",
+                lightenLabel = durationSeconds == null && !isTimerRunning,
                 onClick = onEditDuration,
             )
             if (TrackedField.DISTANCE in trackedFields) {
                 LightEditableRow(
                     superscript = "Distance",
                     label = distanceTenths?.let { "%.1f %s".format(it / 10.0, distanceUnit.displayName) } ?: "Not set",
+                    lightenLabel = distanceTenths == null,
                     onClick = onEditDistance,
                 )
             }
@@ -418,7 +450,11 @@ private fun LogResultsContent(
                     distanceTenths = distanceTenths,
                     distanceUnit = distanceUnit,
                 )
-                DetailRow(label = "Pace", value = pace ?: "Add duration and distance to see pace")
+                DetailRow(
+                    label = "Pace",
+                    value = pace ?: "Add duration and distance to see pace",
+                    lightenValue = pace == null,
+                )
             }
         }
 

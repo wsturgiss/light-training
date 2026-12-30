@@ -254,7 +254,7 @@ class TrainingRepository private constructor(
     }
 
     suspend fun deleteCardioSession(id: String) {
-        cardioSessionDao.deleteById(id)
+        cardioSessionDao.deleteWithHeartRate(id)
         exportStore.remove(id)
     }
 
